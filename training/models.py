@@ -150,7 +150,7 @@ class NN:
                 if self.model_task == 'regression':
                     train_metric += r2_score(batch_labels.detach().cpu().numpy(), output.detach().cpu().numpy()) * batch_features.size(0)
                 else:
-                    train_metric += (torch.argmax(output, dim=1) == batch_labels).mean().cpu().item()
+                    train_metric += (torch.argmax(output, dim=1) == batch_labels).float().mean().cpu().item()
             train_loss /= len(train_loader.dataset)
             train_metric /= len(train_loader.dataset)
             self.train_losses.append(train_loss)
@@ -167,7 +167,7 @@ class NN:
                 if self.model_task == 'regression':
                     val_metric += r2_score(batch_labels.detach().cpu().numpy(), output.detach().cpu().numpy()) * batch_features.size(0)
                 else:
-                    val_metric += (torch.argmax(output, dim=1) == batch_labels).mean().cpu().item()
+                    val_metric += (torch.argmax(output, dim=1) == batch_labels).float().mean().cpu().item()
             val_loss /= len(val_loader.dataset)
             val_metric /= len(val_loader.dataset)
             self.val_losses.append(val_loss)
@@ -406,8 +406,8 @@ class XGB:
             'reg_alpha': self.reg_alpha,
             'reg_lambda': self.reg_lambda,
             'random_state': self.random_state,
-            'eval_metric': ["mae", "rmse", "mape"] if self.model_task == 'regression' else ["error"] if self.num_outputs == 1 else ["merror"],
-            'objective': "reg:squarederror" if self.model_task == 'regression' else "binary:logistic" if self.num_outputs == 1 else "multi:softmax",
+            'eval_metric': ["mae", "rmse", "mape"] if self.model_task == 'regression' else ["error"] if self.num_outputs == 2 else ["merror"],
+            'objective': "reg:squarederror" if self.model_task == 'regression' else "binary:logistic" if self.num_outputs == 2 else "multi:softmax",
             'num_class': self.num_outputs if self.model_task == 'classification' and self.num_outputs > 2 else None,
             'early_stopping_rounds': self.early_stopping_rounds,    
         }

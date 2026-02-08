@@ -226,7 +226,8 @@ def main():
     args.num_outputs = params["num_classes"] if args.model_task == "classification" else 1
     args.process_rate_name = params["full_name"] # new argument for full name
     args.threshold = params["threshold"] if args.model_task == "classification" else None # new argument for classification threshold
-    
+    print(f"Using process rate name: {args.process_rate_name}", f"num_outputs: {args.num_outputs}", f"threshold: {args.threshold}", sep="\n")
+
     X_train, y_train, mean, std, min_val, max_val, max_abs_val = utils.preprocessing(
         args, variables=variables, dataset="training", dates=["20220216", "20220415", "20220616", "20220819", "20221018", "20221216"], num_samples=args.sample_size
     )
@@ -241,7 +242,7 @@ def main():
     # TODO: decide what to do with finish tuning script
     njobs=10 if args.model == "rf" else -1 if args.model == "xgb" else args.n_tasks if args.model == "nn" and args.process_rate not in ("d_qx_riming" "d_qc_melt") else args.n_tasks//2
     
-    if remaining_combinations == 0:
+    if remaining_combinations == 0  or args.finish_tuning:
         print(f"No remaining hyperparameter combinations to test. Evaluate best combination from previous runs.")
     else:
         print(f"Number of remaining hyperparameter combinations: {remaining_combinations}")

@@ -43,10 +43,13 @@ def main():
     model_params = model_params[args.model_task][args.model] # TODO: check if this is correct
     
     #----------Add arguments----------
+    # TODO: double check that this works
     args.num_outputs = params["num_classes"] if args.model_task == "classification" else 1
     args.process_rate_name = params["full_name"] # new argument for full name
     args.threshold = params["threshold"] if args.model_task == "classification" else None # new argument for classification threshold
     print(f"Model parameters: {model_params}")
+    
+    print(f"Using process rate: {args.current_process_rate}", f"num_outputs: {args.num_outputs}", f"threshold: {args.threshold}", sep="\n")
     
     X_train, y_train, mean, std, min_val, max_val, max_abs_val = utils.preprocessing(
         args, variables=variables, dataset="training", dates=["20220216", "20220415", "20220616", "20220819", "20221018", "20221216"], num_samples=args.sample_size

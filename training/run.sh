@@ -7,8 +7,8 @@ echo $!
 #================================================================================
 # Settings
 #================================================================================
-MODELS=("rf") #  "xgb" "nn") # models to train and tune
-MODEL_TASK="regression" # "regression"
+MODELS=("nn") #  "xgb" "nn") # models to train and tune
+MODEL_TASK="regression" # "regression" # "evaluation"
 TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
 INTEGRATION_MODE="inst" # "acc"
 TRANSFORM="log"
@@ -21,6 +21,7 @@ SEED=42 # random seed for reproducibility
 # TODO: option for re-training and re-tuning
 # TODO: option for prediction intervals -> maybe re-use conformal prediction repo?
 # TODO: combine this with work on previous runscript
+# TODO: add option for evaluation
 
 DATES="20220117 20220216 20220315 20220415 20220519 20220616 20220717 20220819 20220916 20221018 20221117 20221216 20230121 20230223 20230325 20230423 20230522 20230623 20230723"
 ALL_PROCESS_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
@@ -31,7 +32,7 @@ THRESHOLD_RATES="d_qr_ac_thr d_qr_acc_thr d_qr_evap_thr"
 SELECTED_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep"
 SELECTED_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep_pos d_qi_dep_neg"
 
-PROCESS_RATES_CLASSIFICATION="d_qi_homhet" # $SELECTED_RATES_CLASSIFICATION
+PROCESS_RATES_CLASSIFICATION=$ALL_PROCESS_RATES_CLASSIFICATION
 PROCESS_RATES_REGRESSION=$ALL_PROCESS_RATES_REGRESSION
 if [ "$MODEL_TASK" = "classification" ]; then
 	PROCESS_RATES="$PROCESS_RATES_CLASSIFICATION"
@@ -169,20 +170,19 @@ vals = [val for val in vals if val > 0.0]
 vals = np.array(vals)
 mean = np.mean(vals)
 median = np.median(vals)
-std = np.std(vals)
 num = len(vals)
-percentage = (num / num_all) * 100
 
-print(mean, median, std, num, num_all, percentage)
+print(mean, median, num, num_all)
 "
 }
 
+# Manual job dependencies and resubmissions
+# TODO: check if resubmission works for finish_tuning
 wait_for_jobs() {
 	local sleep_time="${1:-600}"
 	local max_iterations="${2:-0}"
 	local job_name="$3"
 	local jobs=("${@:4}")
-
 	echo "Check job status: sleep_time=$sleep_time seconds, max_iterations=$max_iterations, job_name=$job_name, jobs=${jobs[*]}"
 
 	local remaining_jobs=("${jobs[@]}")
@@ -197,17 +197,13 @@ wait_for_jobs() {
 		for job in "${remaining_jobs[@]}"; do
 			local status
 			status=$(get_job_status "$job")
-
 			local original_job_id="${job_to_original_id[$job]:-$job}"
 			local count="${job_resubmissions[$original_job_id]:-0}"
-
 			current_date_time=$(date '+%Y-%m-%d %H:%M:%S')
-
 			if [[ -z "$status" ]]; then
                 updated_jobs+=("$job")
                 continue
             fi
-
 			if [[ ! "$status" =~ ^(COMPLETED|FAILED|CANCELLED|TIMEOUT|NODE_FAIL|OUT_OF_MEMORY|UNKNOWN)(\+.*)?$ ]]; then
 				echo "   ➔ $current_date_time:  Job $job is still in status $status."
 				updated_jobs+=("$job")
@@ -215,34 +211,41 @@ wait_for_jobs() {
 				echo "   ➔ $current_date_time:  Job $job finished with status $status." 
 				if [[ "$status" =~ ^(TIMEOUT)(\+.*)?$ ]]; then
 					if [[ "$job_name" =~ "hyperparameter_tuning" ]]; then
-						read mean median std num num_all percentage <<< $(stats "${job_to_filename[$job]}")
+						read -r mean median num num_all <<< "$(stats "${job_to_filename[$job]}")"
 						if (( $(echo "$median > 0.5" | bc -l) )) && (( $(echo "$num > 20.0" | bc -l) )); then
-							echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. No further tuning needed."
-							continue
-						else
-							echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Further tuning is necessary."
-						fi
-						if (( count < max_iterations )); then
-							echo "Job $job timed out. Resubmitting (attempt $((count + 1))/$max_iterations)."
+							echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. No further tuning needed. Resubmitting with shorter runtime to finish tuning and write config file."
+							sed -i "s/#SBATCH --partition=.*/#SBATCH --partition=${CPU_PARTITION}/" "${job_to_script[$job]}"
+							sed -i "s/#SBATCH --time=.*/#SBATCH --time=00:10:00/" "${job_to_script[$job]}"
+							sed -i "s/python hyperparameter_tuning.py/python hyperparameter_tuning.py --finish_tuning/" "${job_to_script[$job]}"
 							new_job=$(sbatch --parsable "${job_to_script[$job]}")
-							echo "   ➔ Resubmitted as job $new_job."
-
+							echo "   ➔ $current_date_time: Resubmitted as job $new_job."
 							job_resubmissions["$original_job_id"]=$((count + 1))
 							job_to_script["$new_job"]="${job_to_script[$job]}"
 							job_to_original_id["$new_job"]="$original_job_id"
 							job_to_filename["$new_job"]="${job_to_filename[$job]}"
-
 							updated_jobs+=("$new_job")
 						else
-							echo "$current_date_time:  Job $original_job_id has been resubmitted $count times and reached the maximum number of resubmissions."
-							echo "Run did not complete due to timeout."
-							read mean median std num num_all percentage <<< $(stats "${job_to_filename[$job]}")
-							if (( $(echo "$median > 0.25" | bc -l) )) && (( $(echo "$num_all > 20.0" | bc -l) )); then
-								echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Stopping hyperparameter tuning."
-								continue
+							echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Further tuning is needed."
+							if (( count < max_iterations )); then
+								echo "Job $job timed out. Resubmitting (attempt $((count + 1))/$max_iterations)."
+								new_job=$(sbatch --parsable "${job_to_script[$job]}")
+								echo "   ➔ Resubmitted as job $new_job."
+								job_resubmissions["$original_job_id"]=$((count + 1))
+								job_to_script["$new_job"]="${job_to_script[$job]}"
+								job_to_original_id["$new_job"]="$original_job_id"
+								job_to_filename["$new_job"]="${job_to_filename[$job]}"
+								updated_jobs+=("$new_job")
 							else
-								echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Stopping hyperparameter tuning."
-								exit 1 # do not exit here (other runs might still be running or pending), just do not resubmit anymore
+								echo "$current_date_time:  Job $original_job_id has been resubmitted $count times and reached the maximum number of resubmissions."
+								echo "Run did not complete due to timeout."
+								read -r mean median num num_all <<< "$(stats "${job_to_filename[$job]}")"
+								if (( $(echo "$median > 0.25" | bc -l) )) && (( $(echo "$num_all > 20.0" | bc -l) )); then
+									echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Stopping hyperparameter tuning."
+									continue
+								else
+									echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Stopping hyperparameter tuning."
+									exit 1 # do not exit here (other runs might still be running or pending), just do not resubmit anymore
+								fi
 							fi
 						fi
 					else
@@ -250,11 +253,9 @@ wait_for_jobs() {
 							echo "$current_date_time: Job $job timed out. Resubmitting (attempt $((count + 1))/$max_iterations)."
 							new_job=$(sbatch --parsable "${job_to_script[$job]}")
 							echo "   ➔ $current_date_time: Resubmitted as job $new_job."
-
 							job_resubmissions["$original_job_id"]=$((count + 1))
 							job_to_script["$new_job"]="${job_to_script[$job]}"
 							job_to_original_id["$new_job"]="$original_job_id"
-
 							updated_jobs+=("$new_job")
 						else
 							echo "$current_date_time: Job $original_job_id has been resubmitted $count times and reached the maximum number of resubmissions."
@@ -268,12 +269,10 @@ wait_for_jobs() {
 							echo "$current_date_time: Job $job ran out of memory. Resubmitting (attempt $((count + 1))/$max_iterations)."
 							new_job=$(sbatch --parsable "${job_to_script[$job]}")
 							echo "   ➔ $current_date_time: Resubmitted as job $new_job."
-
 							job_resubmissions["$original_job_id"]=$((count + 1))
 							job_to_script["$new_job"]="${job_to_script[$job]}"
 							job_to_original_id["$new_job"]="$original_job_id"
 							job_to_filename["$new_job"]="${job_to_filename[$job]}"
-
 							updated_jobs+=("$new_job")
 						else
 							echo "$current_date_time: Job $original_job_id has been resubmitted $count times and reached the maximum number of resubmissions."
@@ -337,7 +336,7 @@ for DATE in $DATES; do
 		script_name="${MODEL_TASK}_${PROCESS_RATE}_${DATE}_load_data.sh"
 		script_path="${TMP_PATH}/${script_name}"
 
-        RUNTIME_LOAD_DATA="00:30:00"
+        RUNTIME_LOAD_DATA="00:40:00"
 
 		echo "Generating data for ${PROCESS_RATE}, ${DATE}..."
 		cat > "$script_path" <<-EOF_data
@@ -404,11 +403,12 @@ for MODEL in "${MODELS[@]}"; do
 		MEM=""
 		RUNTIME_TUNING="04:00:00"
 	elif [ "$MODEL" = "xgb" ]; then
-		PARTITION=$LARGE_PARTITION
+		PARTITION=$CPU_PARTITION
 		GPU=""
 		MEM=""
 		RUNTIME_TUNING="04:00:00"
 	fi
+	FINISH_TUNING=""
 	if awk -v task=${MODEL_TASK} -v model="${MODEL}" '
 		$0 ~ "^"task":" { in_task=1; next }
 		in_task && $0 ~ "^[^[:space:]]" { in_task=0 }
@@ -417,6 +417,25 @@ for MODEL in "${MODELS[@]}"; do
 	' "${CONFIG_PATH}/config_${PROCESS_RATE}.yml"; then
 		echo "Hyperparameters found in config file. Skipping hyperparameter tuning."
 	else
+		if [ ! -e "${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl" ]; then
+			echo "No tuning log found for ${MODEL} model. Starting hyperparameter tuning."
+		else
+			echo "Tuning log found for ${MODEL} model."
+			if [ -f "${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl" ]; then
+				read -r mean median num num_all <<< "$(stats "${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl")"
+				echo "Stats for ${MODEL} model: Mean = $mean, Median = $median, Num > 0 = $num, Total Num = $num_all"
+				if (( $(echo "$median > 0.5" | bc -l) )) && (( $(echo "$num > 20.0" | bc -l) )); then
+					echo "Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. No further tuning needed. Submitting job with shorter runtime to finish the hyperparameter tuning and write the config file."
+					PARTITION=$CPU_PARTITION
+					RUNTIME_TUNING="00:10:00"
+					FINISH_TUNING="--finish_tuning"
+				else
+					echo "Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Further tuning is needed. Re-starting hyperparameter tuning."
+				fi
+			else
+				echo "Tuning log file not found for ${MODEL} model. Starting hyperparameter tuning."
+			fi
+		fi
 		script_name="${MODEL_TASK}_${MODEL}_${PROCESS_RATE}_hyperparameter_tuning.sh"
 		script_path="${TMP_PATH}/${script_name}"
 		echo "Hyperparameter tuning for ${PROCESS_RATE}..."
@@ -457,11 +476,13 @@ for MODEL in "${MODELS[@]}"; do
 		--model="${MODEL}" \
 		--dataset_split="${DATASET_SPLIT}" \
 		--n_tasks=${N_TASKS_PER_NODE} \
+		${FINISH_TUNING}
 
 		EOF_hyperparameter_tuning
 
 		chmod +x "$script_path"
 		job=$(sbatch --parsable "$script_path")
+		echo "Submitted batch job $job for hyperparameter tuning of ${MODEL} model with script ${script_path}."
 		job_to_script["$job"]="$script_path"
 		job_to_filename["$job"]="${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl"
 		all_jobs_hyperparameter_tuning+=("$job")
@@ -542,6 +563,7 @@ for MODEL in "${MODELS[@]}"; do
 	--sample_size="${SAMPLE_SIZE}" \
 	--transform="${TRANSFORM}" \
 	--model="${MODEL}" 
+
 	EOF_training
 
 	chmod +x "$script_path"

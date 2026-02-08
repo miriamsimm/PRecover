@@ -29,6 +29,7 @@ def get_args():
     parser.add_argument("--sample_size", type=float)
     parser.add_argument("--dataset_split", type=float)
     parser.add_argument("--threshold", type=float)
+    parser.add_argument('--finish_tuning', action='store_true')
     
     parser.add_argument("--num_outputs", type=int)
     parser.add_argument("--seed", type=int, default=42)
@@ -37,8 +38,9 @@ def get_args():
     args = parser.parse_args()
     return args
 
+# TODO: adjust so that the argument "dates" is not needed anymore: prescripe here based on the dataset argument
 def preprocessing(
-    args, variables, dataset, dates=None, num_samples=None, mean=None, std=None, min_val=None, max_val=None, max_abs_val=None
+    args, variables, dataset, dates=None, num_samples=None, mean=None, std=None, min_val=None, max_val=None, max_abs_val=None, model_task=None, process_rate=None
 ):
     """ Preprocess and load ICON data.
     
@@ -58,18 +60,26 @@ def preprocessing(
     mean, std, min_val, max_val, max_abs_val: normalization parameters
     
     """
+    if process_rate is None:
+        process_rate = args.process_rate
     
-    file_path = f"{args.output_path}/preprocessed_data/{args.model_task}"
+    if args.model_task == "evaluation":
+        if model_task == "classification":
+            file_path = f"{args.output_path}/preprocessed_data/classification"
+        else:
+            file_path = f"{args.output_path}/preprocessed_data/regression"
+    else:
+        file_path = f"{args.output_path}/preprocessed_data/{args.model_task}"
     if not os.path.exists(file_path):
         os.makedirs(file_path)
-    filename = f"{file_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+    filename = f"{file_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
     
-    if not os.path.exists(filename) and all(os.path.exists(f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
+    if not os.path.exists(filename) and all(os.path.exists(f"{args.data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
         data = pd.concat(
-            [xr.open_dataset(f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc").to_dataframe().reset_index(drop=True)[variables] for date in dates]
+            [xr.open_dataset(f"{args.data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc").to_dataframe().reset_index(drop=True)[variables] for date in dates]
             ).to_numpy()
         
-        if args.process_rate in ["d_qnc_sc", "d_qnr_sc_neg", "d_qi_dep_neg", "d_qs_dep_neg", "d_qg_dep_neg", "d_qh_dep_neg"]:
+        if process_rate in ["d_qnc_sc", "d_qnr_sc_neg", "d_qi_dep_neg", "d_qs_dep_neg", "d_qg_dep_neg", "d_qh_dep_neg"]:
             data[:, -1] = np.abs(data[:, -1])
                 
         if num_samples is not None:
@@ -137,7 +147,7 @@ def preprocessing(
         features = data[:, :-1]
         labels = data[:, -1]
 
-    elif os.path.exists(filename) and all(os.path.exists(f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
+    elif os.path.exists(filename) and all(os.path.exists(f"{args.data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
         data = np.load(filename)
         features = data["features"]
         labels = data["labels"]
@@ -188,7 +198,19 @@ def compute_metrics(args, y_true, y_pred, dataset="test", return_scores=False, b
                 with open(filename, open_) as f:
                     f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {r2}\n")
         else:
-            if args.num_outputs == 2:
+            if args.num_outputs == 1: # evaluation
+                r2 = r2_score(y_true, y_pred)
+                mse = mean_squared_error(y_true, y_pred)
+                rmse = root_mean_squared_error(y_true, y_pred)
+                mae = mean_absolute_error(y_true, y_pred)
+                mape = mean_absolute_percentage_error(y_true, y_pred)
+                if return_scores:
+                    return rmse, r2
+                else:
+                    print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n R²: {r2:.4e}")
+                    with open(filename, open_) as f:
+                        f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {r2}\n")
+            elif args.num_outputs == 2: # classification, evaluation
                 accuracy = accuracy_score(y_true, y_pred)
                 f1 = f1_score(y_true, y_pred)
                 precision = precision_score(y_true, y_pred)
@@ -215,3 +237,26 @@ def compute_metrics(args, y_true, y_pred, dataset="test", return_scores=False, b
         else:
             with open(filename, open_) as f:
                 f.write(f"{dataset}: Error in computation of metrics: {e} \n")
+                
+def histograms(args, y, filename_suffix):
+    if not os.path.exists(f"{args.output_path}/results/{args.model_task}/histograms"):
+        os.makedirs(f"{args.output_path}/results/{args.model_task}/histograms")
+
+    y = np.abs(y)
+    min_val, max_val = np.min(y), np.max(y)
+    if min_val <= 1e-15:
+        min_val = 1e-15
+    print(f"Min and max values: {min_val}, {max_val}")
+    num_bins = 100
+    log_bins = np.logspace(np.log10(min_val), np.log10(max_val), num_bins)
+    bins = np.concatenate([-log_bins[::-1], [0], log_bins])
+    
+    hist, _ = np.histogram(y, bins=bins)
+    width = np.diff(bins)
+    df = pd.DataFrame({'hist': hist, 
+                       'bins_left': bins[:-1],
+                       'bins_right': bins[1:],
+                       'width': width
+                      })
+    df.to_csv(f"{args.output_path}/results/{args.model_task}/histograms/{args.process_rate}_logscale_histogram_{filename_suffix}.csv", index=False)
+    del hist, df
