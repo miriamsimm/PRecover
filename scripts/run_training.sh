@@ -2,12 +2,10 @@
 set -e
 echo $! 
 
-# TODO: evaluation als model task hinzufügen, kein eigenes runscript
-
 #================================================================================
 # Settings
 #================================================================================
-MODELS=("nn") #  "xgb" "nn") # models to train and tune
+MODELS=("xgb") #  "xgb" "nn") # models to train and tune
 MODEL_TASK="regression" # "regression" # "evaluation"
 TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
 INTEGRATION_MODE="inst" # "acc"
@@ -21,7 +19,6 @@ SEED=42 # random seed for reproducibility
 # TODO: option for re-training and re-tuning
 # TODO: option for prediction intervals -> maybe re-use conformal prediction repo?
 # TODO: combine this with work on previous runscript
-# TODO: add option for evaluation
 
 DATES="20220117 20220216 20220315 20220415 20220519 20220616 20220717 20220819 20220916 20221018 20221117 20221216 20230121 20230223 20230325 20230423 20230522 20230623 20230723"
 ALL_PROCESS_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
@@ -33,7 +30,7 @@ SELECTED_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi
 SELECTED_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep_pos d_qi_dep_neg"
 
 PROCESS_RATES_CLASSIFICATION=$ALL_PROCESS_RATES_CLASSIFICATION
-PROCESS_RATES_REGRESSION=$ALL_PROCESS_RATES_REGRESSION
+PROCESS_RATES_REGRESSION="d_qx_riming" # $ALL_PROCESS_RATES_REGRESSION
 if [ "$MODEL_TASK" = "classification" ]; then
 	PROCESS_RATES="$PROCESS_RATES_CLASSIFICATION"
 elif [ "$MODEL_TASK" = "regression" ]; then
@@ -43,8 +40,8 @@ fi
 # Settings for HoreKa HPC system at KIT # TODO: change email and account
 EMAIL=miriam.simm@kit.edu
 NOTIFICATIONS="END,FAIL,REQUEUE"
-ACCOUNT=hk-project-test-p0025580
-CPU_PARTITION=cpuonly
+ACCOUNT=hk-project-test-p0027053
+CPU_PARTITION=large
 GPU_PARTITION=accelerated
 LARGE_PARTITION=large
 N_TASKS_PER_NODE=76
@@ -60,6 +57,7 @@ CUDA_VERSION="devel/cuda/12.4"
 MODULE="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
+CONFIG="../configs/config.json"
 if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
 	ICON_INPUT_WS="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
 else
@@ -88,12 +86,10 @@ if [ "$ASSIGN_ACCOUNT" = "True" ]; then
 else
 	ASSIGN_ACCOUNT=""
 fi
-
 if [ ! -d "$ICON_INPUT_WS" ]; then
 	echo "Error: Workspace $ICON_INPUT_WS not found."
 	exit 1
 fi
-
 if [ ! -d $OUTPUT_PATH ]; then
 	if [ ! -d "$OUTPUT_WS" ]; then
 		echo "Error: Output workspace not found."
@@ -146,7 +142,7 @@ fi
 #================================================================================
 script_name=$(basename -- "$0")
 cp "${script_name}" $OUTPUT_PATH
-cp "config.json" $OUTPUT_PATH 
+cp "${CONFIG}" $OUTPUT_PATH 
 
 get_job_status() {
 	local job="$1"
@@ -177,7 +173,7 @@ print(mean, median, num, num_all)
 }
 
 # Manual job dependencies and resubmissions
-# TODO: check if resubmission works for finish_tuning
+# TODO: check if resubmission works for finish_tuning -> seems to work, double check
 wait_for_jobs() {
 	local sleep_time="${1:-600}"
 	local max_iterations="${2:-0}"
@@ -216,7 +212,7 @@ wait_for_jobs() {
 							echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. No further tuning needed. Resubmitting with shorter runtime to finish tuning and write config file."
 							sed -i "s/#SBATCH --partition=.*/#SBATCH --partition=${CPU_PARTITION}/" "${job_to_script[$job]}"
 							sed -i "s/#SBATCH --time=.*/#SBATCH --time=00:10:00/" "${job_to_script[$job]}"
-							sed -i "s/python hyperparameter_tuning.py/python hyperparameter_tuning.py --finish_tuning/" "${job_to_script[$job]}"
+							sed -i "s/python -m MPR_recovery.training.hyperparameter_tuning/python -m MPR_recovery.training.hyperparameter_tuning --finish_tuning/" "${job_to_script[$job]}"
 							new_job=$(sbatch --parsable "${job_to_script[$job]}")
 							echo "   ➔ $current_date_time: Resubmitted as job $new_job."
 							job_resubmissions["$original_job_id"]=$((count + 1))
@@ -360,9 +356,11 @@ for DATE in $DATES; do
 		export OMPI_MCA_coll_hcoll_enable=0
 		export PYTHONUNBUFFERED=TRUE
 
-		mpirun -np ${N_TASKS_PER_NODE} -report-bindings python load_data.py \
+		mpirun -np ${N_TASKS_PER_NODE} -report-bindings python -m PRecover.training.load_data_training \
+		--seed="${SEED}" \
 		--data_path="${ICON_INPUT_WS}" \
 		--output_path="${DATA_PATH}" \
+		--config=${CONFIG} \
 		--model_task="${MODEL_TASK}" \
 		--integration_mode="${INTEGRATION_MODE}" \
 		--process_rate="${PROCESS_RATE}" \
@@ -462,11 +460,12 @@ for MODEL in "${MODELS[@]}"; do
 		export OMPI_MCA_coll_hcoll_enable=0
 		export PYTHONUNBUFFERED=TRUE
 
-		python hyperparameter_tuning.py \
+		python -m PRecover.training.hyperparameter_tuning \
 		--seed="${SEED}" \
 		--process_rate="${PROCESS_RATE}" \
 		--data_path="${DATA_PATH}" \
 		--output_path="${OUTPUT_PATH}" \
+		--config=${CONFIG} \
 		--model_task="${MODEL_TASK}" \
 		--integration_mode="${INTEGRATION_MODE}" \
 		--timestep="${TIMESTEP}" \
@@ -501,7 +500,7 @@ declare -a all_jobs_training=()
 for MODEL in "${MODELS[@]}"; do
 	echo "Training $MODEL for ${PROCESS_RATE}..."
 
-	# TODO: removed re-training for now, add later!
+	# TODO: removed re-training for now
 
 	if [ "$MODEL" = "nn" ]; then
 		if [ "$USE_GPU" = "True" ]; then
@@ -551,11 +550,12 @@ for MODEL in "${MODELS[@]}"; do
 	export OMPI_MCA_coll_hcoll_enable=0
 	export PYTHONUNBUFFERED=TRUE
 
-	python training.py \
+	python -m PRecover.training.training \
 	--seed="${SEED}" \
 	--process_rate="${PROCESS_RATE}" \
     --data_path="${DATA_PATH}" \
 	--output_path="${OUTPUT_PATH}" \
+	--config=${CONFIG} \
 	--model_task="${MODEL_TASK}" \
 	--integration_mode="${INTEGRATION_MODE}" \
 	--timestep="${TIMESTEP}" \

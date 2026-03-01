@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "PRecover"
+description = "Process rate recovery with machine learning" # TODO: add description, DOI?
+authors = [
+    {name = "Miriam Simm", email = "miriam.simm@kit.edu"},
+]
+version = "0.1.0"
+readme = "README.md" # TODO: edit readme
+license = "MIT" # TODO: add license
+dependencies = [
+    "numpy",
+    "torch",
+    # TODO: add dependencies
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# TODO: help, other commands: https://packaging.python.org/en/latest/guides/writing-pyproject-toml/

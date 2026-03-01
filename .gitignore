@@ -1,0 +1,10 @@
+.ipynb_checkpoints
+.vscode
+**/*checkpoint*
+*.nc
+*.npz
+*.csv
+**/__pycache__
+*.out
+__pycache__
+*.csv
