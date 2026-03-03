@@ -92,21 +92,25 @@ def preprocessing(
             file_path = f"{args.output_path}/preprocessed_data/classification"
         else:
             file_path = f"{args.output_path}/preprocessed_data/regression"
+        data_path = f"{args.data_path}/{model_task}"
     elif args.model_task == "prediction":
         base_path = Path(args.output_path).parents[1]  # TODO: check if this works -> base path should be workspace
         if model_task == "classification":
             file_path = f"{base_path}/{args.integration_mode}_{args.timestep}/preprocessed_data/classification"
         else:
             file_path = f"{base_path}/{args.integration_mode}_{args.timestep}/preprocessed_data/regression"
+        data_path = f"{args.data_path}/{model_task}"
     else:
         file_path = f"{args.output_path}/preprocessed_data/{args.model_task}"
+        data_path = args.data_path
     if not os.path.exists(file_path):
         os.makedirs(file_path)
     filename = f"{file_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+    print(f"File path: {file_path}, data path: {data_path}, filename: {filename}")
 
-    if not os.path.exists(filename) and all(os.path.exists(f"{args.data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
+    if not os.path.exists(filename) and all(os.path.exists(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
         data = pd.concat(
-            [xr.open_dataset(f"{args.data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc").to_dataframe().reset_index(drop=True)[variables] for date in dates]
+            [xr.open_dataset(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc").to_dataframe().reset_index(drop=True)[variables] for date in dates]
             ).to_numpy()
 
         if process_rate in [
@@ -192,7 +196,7 @@ def preprocessing(
         features = data[:, :-1]
         labels = data[:, -1]
 
-    elif os.path.exists(filename) and all(os.path.exists(f"{args.data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
+    elif os.path.exists(filename) and all(os.path.exists(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
         data = np.load(filename)
         features = data["features"]
         labels = data["labels"]
@@ -231,16 +235,16 @@ def transform_features(
 
 def ml_prediction(args, X, model_task, model_type):
     if args.model_task == "prediction":
-        base_path = Path(args.output_path).parents[1]  # TODO: check if this works -> base path should be workspace
+        base_path = Path(args.output_path).parents[1]
         file_path = f"{base_path}/{args.integration_mode}_{args.timestep}"
     else:
         file_path = f"{args.output_path}"
-    print(f"File path: {file_path}")
     with open(f"{file_path}/configs/config_{args.process_rate}.yml", "r") as f:
         model_params = yaml.safe_load(f)
     model_params = model_params[model_task][model_type]
 
     if model_type == "nn":
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model = NN(
             args,
             num_nodes=model_params["hyperparameters"]["num_nodes"],
@@ -251,8 +255,10 @@ def ml_prediction(args, X, model_task, model_type):
             loss=model_params["hyperparameters"]["loss"],
             activation_function=model_params["hyperparameters"]["activation_function"],
             num_variables=X.shape[1],
-            device=torch.device("cuda" if torch.cuda.is_available() else "cpu"),
+            device=device,
+            model_task=model_task
         )
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{args.process_rate}.pt"
     elif model_type == "rf":
         model = RF(
             args,
@@ -262,7 +268,9 @@ def ml_prediction(args, X, model_task, model_type):
             min_samples_leaf=model_params["hyperparameters"]["min_samples_leaf"],
             max_features=model_params["hyperparameters"]["max_features"],
             max_samples=model_params["hyperparameters"]["max_samples"],
+            model_task=model_task
         )
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{args.process_rate}"
     elif model_type == "xgb":
         model = XGB(
             args,
@@ -275,8 +283,9 @@ def ml_prediction(args, X, model_task, model_type):
             colsample_bytree=model_params["hyperparameters"]["colsample_bytree"],
             reg_alpha=model_params["hyperparameters"]["reg_alpha"],
             reg_lambda=model_params["hyperparameters"]["reg_lambda"],
+            model_task=model_task
         )
-    model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{args.process_rate}"
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{args.process_rate}"
     if os.path.exists(model_path):
         model.load()
         print(f"Model loaded from {model_path}")
@@ -315,12 +324,15 @@ def compute_metrics(
             rmse = root_mean_squared_error(y_true, y_pred)
             mae = mean_absolute_error(y_true, y_pred)
             mape = mean_absolute_percentage_error(y_true, y_pred)
+            var = np.var(y_true - y_pred)
+            eps = 1e-15
+            r2_log = r2_score(np.log(np.abs(y_true) + eps), np.log(np.abs(y_pred) + eps))
             if return_scores:
                 return rmse, r2
             else:
-                print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n R²: {r2:.4e}")
+                print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n VAR: {var:.4e} \n R² (log): {r2_log:.4e} \n R²: {r2:.4e}")
                 with open(filename, open_) as f:
-                    f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {r2}\n")
+                    f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {var} {r2_log} {r2}\n")
         else:
             if args.num_outputs == 1:
                 r2 = r2_score(y_true, y_pred)
@@ -328,32 +340,36 @@ def compute_metrics(
                 rmse = root_mean_squared_error(y_true, y_pred)
                 mae = mean_absolute_error(y_true, y_pred)
                 mape = mean_absolute_percentage_error(y_true, y_pred)
+                var = np.var(y_true - y_pred)
+                eps = 1e-15
+                r2_log = r2_score(np.log(np.abs(y_true) + eps), np.log(np.abs(y_pred) + eps))
                 if return_scores:
                     return rmse, r2
                 else:
-                    print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n R²: {r2:.4e}")
+                    print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n VAR: {var:.4e} \n R² (log): {r2_log:.4e} \n R²: {r2:.4e}")
                     with open(filename, open_) as f:
-                        f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {r2}\n")
-            elif args.num_outputs == 2:
-                accuracy = accuracy_score(y_true, y_pred)
-                f1 = f1_score(y_true, y_pred)
-                precision = precision_score(y_true, y_pred)
-                recall = recall_score(y_true, y_pred)
-                mcc = matthews_corrcoef(y_true, y_pred)
-                report = classification_report(y_true, y_pred)
+                        f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {var} {r2_log} {r2}\n")
             else:
-                accuracy = accuracy_score(y_true, y_pred)
-                f1 = f1_score(y_true, y_pred, average='macro')
-                precision = precision_score(y_true, y_pred, average='macro')
-                recall = recall_score(y_true, y_pred, average='macro')
-                mcc = matthews_corrcoef(y_true, y_pred)
-                report = classification_report(y_true, y_pred)
-            if return_scores:
-                return f1, mcc
-            else:
-                print(f"Evaluation: \n Accuracy: {accuracy:.4e} \n F1 Score: {f1:.4e} \n Precision: {precision:.4e} \n Recall: {recall:.4e} \n MCC: {mcc:.4e} \n classification report: {report}")
-                with open(filename, open_) as f:
-                    f.write(f"{dataset}: {accuracy} {f1} {precision} {recall} {mcc}\n")
+                if args.num_outputs == 2:
+                    accuracy = accuracy_score(y_true, y_pred)
+                    f1 = f1_score(y_true, y_pred)
+                    precision = precision_score(y_true, y_pred)
+                    recall = recall_score(y_true, y_pred)
+                    mcc = matthews_corrcoef(y_true, y_pred)
+                    report = classification_report(y_true, y_pred)
+                else:
+                    accuracy = accuracy_score(y_true, y_pred)
+                    f1 = f1_score(y_true, y_pred, average='macro')
+                    precision = precision_score(y_true, y_pred, average='macro')
+                    recall = recall_score(y_true, y_pred, average='macro')
+                    mcc = matthews_corrcoef(y_true, y_pred)
+                    report = classification_report(y_true, y_pred)
+                if return_scores:
+                    return f1, mcc
+                else:
+                    print(f"Evaluation: \n Accuracy: {accuracy:.4e} \n F1 Score: {f1:.4e} \n Precision: {precision:.4e} \n Recall: {recall:.4e} \n MCC: {mcc:.4e} \n classification report: {report}")
+                    with open(filename, open_) as f:
+                        f.write(f"{dataset}: {accuracy} {f1} {precision} {recall} {mcc}\n")
     except Exception as e:
         print(f"Error in computing metrics: {e}")
         if return_scores:
@@ -384,5 +400,8 @@ def histograms(args, y, filename_suffix):
         'bins_right': bins[1:],
         'width': width
     })
-    df.to_csv(f"{args.output_path}/results/{args.model_task}/histograms/{args.process_rate}_logscale_histogram_{filename_suffix}.csv", index=False)
+    df.to_csv(
+        f"{args.output_path}/results/{args.model_task}/histograms/{args.process_rate}_logscale_histogram_{filename_suffix}.csv",
+        index=False
+    )
     del hist, df

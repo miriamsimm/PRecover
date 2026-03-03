@@ -632,12 +632,93 @@ def feature_importances(args):
     fig.savefig(f"{args.output_path}/feature_importances.pdf", bbox_extra_artists=(xlabel,), bbox_inches='tight')
 
 
+def plot_histograms(args, integration_mode, time_step, plot_type):
+    process_rates = [
+        "d_qr_ac", "d_qr_acc", "d_qr_evap", "d_qi_homhet", "d_qnc_sc", "d_qr_rf", "d_qr_melt",
+        "d_qx_riming", "d_qi_dep", "d_qnr_sc"
+    ]
 
+    fig_width = 24/2.54
+    fig_height = 1.5*fig_width/(1+np.sqrt(5))
+    rows, cols = 2, 5
+    fig, ax = plt.subplots(
+        rows, cols, figsize=(fig_width, fig_height), layout="constrained", sharex="col", sharey="row"
+    )
+    ax = ax.flatten()
 
+    for i, process_rate in enumerate(process_rates):
+        config_path = Path(args.config).resolve()
+        with open(config_path, "r") as f:
+            params = json.load(f)
+        if process_rate.endswith("_pos") or process_rate.endswith("_neg"):
+            process_rate_base = process_rate[:-4]
+        else:
+            process_rate_base = process_rate
+        lims = params[process_rate_base]["axis_limits"]
+        try:
+            data = pd.read_csv(
+                f"{args.data_path}/{integration_mode}_{time_step}/results/evaluation/histograms/{process_rate}_logscale_histogram_combined_evaluation_true_values.csv"
+            )
+            data_copy = data.copy()
+            data_copy.loc[data_copy.index[-1], 'hist'] = 0
+            bins = data_copy['bins_left']
+            hist = data_copy['hist']
+            ax[i].step(
+                bins, hist, where='post', alpha=1.0, linewidth=1.0, color=colors_cmap[0], linestyle='-',
+                antialiased=False, label="True values"
+            )
+        except FileNotFoundError:
+            continue
+        try:
+            data = pd.read_csv(
+                f"{args.data_path}/{integration_mode}_{time_step}/results/evaluation/histograms/{process_rate}_logscale_histogram_combined_evaluation_predicted_values.csv"
+            )
+            data_copy = data.copy()
+            data_copy.loc[data_copy.index[-1], 'hist'] = 0
 
+            bins = data_copy['bins_left']
+            hist = data_copy['hist']
+            ax[i].step(
+                bins, hist, where='post', alpha=1.0, linewidth=1.0, linestyle='-', color=colors_cmap[13],
+                antialiased=False, label="ML prediction"
+            )
+        except FileNotFoundError:
+            continue
 
-
-
+        if process_rate in ("d_qnc_sc", "d_qnr_sc"):
+            ax[i].set_xlim(lims)
+        else:
+            ax[i].set_xlim(lims[0], 1e-1)
+        threshold = lims[0]
+        ax[i].set_xscale('symlog', linthresh=threshold, linscale=0.5)
+        ax[i].set_yscale('log')
+        xtick_labels = []
+        for tick in ax[i].get_xticks():
+            if tick == 0:
+                xtick_labels.append("0")
+            elif tick == 1.0:
+                xtick_labels.append("1.0")
+            else:
+                xtick_labels.append(rf"$10^{{{int(np.log10(abs(tick)))}}}$")
+        ax[i].set_xticks(ax[i].get_xticks()[::3], xtick_labels[::3], fontsize=8)
+        ax[i].minorticks_on()
+        ax[i].grid(alpha=0.25)
+        ax[i].set_title(f"{process_rate_names[process_rate]}")
+        ax[i].set_ylabel("Counts") if i % cols == 0 else None
+        if i > cols*(rows-1)-1:
+            if i == 9:
+                ax[i].set_xlabel(r"$|\partial_t n_k^X|$")
+            else:
+                ax[i].set_xlabel(r"$|\partial_t q_k^X|$")
+    legend_handles, _ = ax[0].get_legend_handles_labels()
+    legend = fig.legend(
+        handles=legend_handles, ncol=2, loc='lower center', frameon=True, bbox_to_anchor=(0.5, -0.1),
+        bbox_transform=plt.gcf().transFigure
+    )
+    plt.savefig(
+        f"{args.output_path}/histogram_logscale_combined_evaluation_{integration_mode}_{time_step}.pdf",
+        bbox_extra_artists=(legend,), bbox_inches='tight'
+    )
 
 
 def main():
@@ -663,6 +744,9 @@ def main():
     plot_timesteps(args, "regression", "appendix")
 
     feature_importances(args)
+
+    plot_histograms(args, "inst", "10min", "combined_evaluation")
+    plot_histograms(args, "acc", "10min", "combined_evaluation")
 
 
 if __name__ == "__main__":

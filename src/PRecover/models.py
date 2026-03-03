@@ -76,10 +76,10 @@ class NN:
         self, args,
         num_nodes=256, num_layers=3, learning_rate=0.001,
         weight_decay=1e-6, batch_size=256, loss="mse",
-        activation_function="relu", num_variables=10, device="cpu"
+        activation_function="relu", num_variables=10, device="cpu", model_task=None
     ):
         self.process_rate = args.process_rate
-        self.model_task = args.model_task
+        self.model_task = args.model_task if model_task is None else model_task
         self.output_path = args.output_path
         self.transform = args.transform
         self.num_nodes = num_nodes
@@ -364,10 +364,10 @@ class RF:
     def __init__(
         self, args,
         n_estimators=300, max_depth=70, min_samples_split=2,
-        min_samples_leaf=2, max_features=1.0, max_samples=0.75
+        min_samples_leaf=2, max_features=1.0, max_samples=0.75, model_task=None
     ):
         self.process_rate = args.process_rate
-        self.model_task = args.model_task
+        self.model_task = args.model_task if model_task is None else model_task
         self.output_path = args.output_path
         self.transform = args.transform
         self.n_estimators = n_estimators
@@ -433,10 +433,10 @@ class XGB:
         self, args,
         n_estimators=500, max_depth=10, learning_rate=0.02,
         min_child_weight=2, subsample=1.0, gamma=0.2, reg_alpha=0.1,
-        reg_lambda=0.1, colsample_bytree=1.0, early_stopping_rounds=30
+        reg_lambda=0.1, colsample_bytree=1.0, early_stopping_rounds=30, model_task=None
     ):
         self.process_rate = args.process_rate
-        self.model_task = args.model_task
+        self.model_task = args.model_task if model_task is None else model_task
         self.output_path = args.output_path
         self.transform = args.transform
         self.num_outputs = args.num_outputs

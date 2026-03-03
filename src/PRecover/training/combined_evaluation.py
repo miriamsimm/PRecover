@@ -7,10 +7,11 @@ import sys
 # Related third party imports
 import numpy as np
 import pandas as pd
+import torch
 import xarray as xr
 # Local application/library specific imports
-from PRecover.utils import compute_metrics, get_args, ml_prediction, preprocessing, set_seed, transform_features
-from PRecover.training.plot_training import hexbin_scatter_plot, histograms
+from PRecover.utils import compute_metrics, get_args, histograms, ml_prediction, preprocessing, set_seed, transform_features
+from PRecover.training.plot_training import hexbin_scatter_plot
 
 
 def main():
@@ -28,7 +29,6 @@ def main():
         + [args.process_rate]
     else:
         variables = params["input_variables"] + [args.process_rate]
-
     args.process_rate_name = params["full_name"]
 
     # ----------Load and preprocess data----------
@@ -43,13 +43,13 @@ def main():
     else:
         date_list = ["20230121", "20230223", "20230325", "20230423", "20230522", "20230623", "20230723"]
     if not os.path.exists(filename) and all(
-        os.path.exists(f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+        os.path.exists(f"{args.data_path}/{args.model_task}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
         for date in date_list
     ):
         data = pd.concat(
             [
                 xr.open_dataset(
-                    f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+                    f"{args.data_path}/{args.model_task}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
                 ).to_dataframe().reset_index(drop=True)[variables]
                 for date in date_list
             ],
@@ -59,7 +59,7 @@ def main():
             data[:, -1] = np.abs(data[:, -1])
 
         print(f"Total number of samples before sampling: {len(data[:, -1])}")
-        sampling_indices = np.random.choice(len(data[:, -1]), size=int(args.num_samples), replace=False)
+        sampling_indices = np.random.choice(len(data[:, -1]), size=int(args.sample_size), replace=False)
         data = data[sampling_indices]
 
         _, _, mean, std, min_val, max_val, max_abs_val = preprocessing(
@@ -91,9 +91,18 @@ def main():
         y_class = labels_class
 
     elif os.path.exists(filename) and all(
-        os.path.exists(f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+        os.path.exists(f"{args.data_path}/{args.model_task}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
         for date in date_list
     ):
+        _, _, mean, std, min_val, max_val, max_abs_val = preprocessing(
+            args,
+            variables=variables,
+            dataset="training",
+            dates=["20220216", "20220415", "20220616", "20220819", "20221018", "20221216"],
+            num_samples=1e7,
+            model_task="classification"
+        )
+                
         data = np.load(filename)
         X = data["features"]
         y = data["labels"]
@@ -104,6 +113,7 @@ def main():
         sys.exit(1)
 
     # ----------Classification step----------
+    args.num_outputs = params["num_classes"]
     df = pd.DataFrame(X, columns=[f"{var}" for var in variables[:-1]])
     df["true_values"] = y
     df["true_class"] = y_class
@@ -128,6 +138,7 @@ def main():
         X_neg = transform_features(args, mean, std, min_val, max_val, max_abs_val, X_neg, direction="apply_inverse")
 
     # ----------Regression step----------
+    args.num_outputs = 1
     if params["num_classes"] == 2:
         _, _, mean, std, min_val, max_val, max_abs_val = preprocessing(
             args,

@@ -17,4 +17,11 @@ python ../plotting_todo/plot_results.py \
     --data_path $DATA_PATH \
     --output_path $OUTPUT_PATH \
     --config $CONFIG_PATH
+
+# python ../plotting_todo/plot_domains.py \
+#     --data_path $DATA_PATH \
+#     --output_path $OUTPUT_PATH \
+#     --config $CONFIG_PATH
 exit 0
+
+

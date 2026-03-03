@@ -29,15 +29,15 @@ SET_MEM=497500mb
 BEGIN=now
 
 USE_LSDF=True # only for HoreKa system at KIT
-USE_GPU=False
+USE_GPU=True
 ASSIGN_ACCOUNT=True
 
 CUDA_VERSION="devel/cuda/12.4" # e.g. cuda/12.4
 MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14" # e.g. intel/2025.1_llvm openmpi/5.0 numlib/mkl/2025.1 
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate" # Path to virtual environment with all required packages
 
-RUNTIME_LOAD_DATA="00:10:00" 
-RUNTIME_EVALUATION="00:10:00"
+RUNTIME_LOAD_DATA="00:20:00" 
+RUNTIME_EVALUATION="00:20:00"
 
 #================================================================================
 # Directories
@@ -256,11 +256,11 @@ echo " "
 # Evaluation
 #================================================================================
 declare -a all_jobs_evaluation=()
+echo "Using GPU: $USE_GPU" | tee -a "$log_file"
 if [ "$USE_GPU" = "True" ]; then
 	PARTITION=$GPU_PARTITION
 	GPU="#SBATCH --gres=gpu:1"
 	MEM="#SBATCH --mem=${SET_MEM}"
-	ASSIGN_ACCOUNT=${ACCOUNT}
 else
 	PARTITION=$CPU_PARTITION
 	GPU=""
@@ -288,8 +288,9 @@ ${ASSIGN_ACCOUNT}
 #SBATCH --partition=${PARTITION}
 ${USE_LSDF}
 #SBATCH --output=${SLURM_PATH}/%x_%j_out.txt
-#SBATCH --mail-type=${NOTIFICATIONS}
+#SBATCH --mail-type="END,FAIL,REQUEUE,COMPLETED"
 #SBATCH --mail-user=${EMAIL}
+
 module load ${CUDA_VERSION} ${MODULES}
 source ${VENV}
 
@@ -300,7 +301,7 @@ python -m PRecover.training.combined_evaluation \
 --seed="${SEED}" \
 --process_rate="${PROCESS_RATE}" \
 --domain="${DOMAIN}" \
---data_path="${DATA_PATH}" \
+--data_path="${OUTPUT_PATH}/datasets" \
 --output_path="${OUTPUT_PATH}" \
 --config="${CONFIG}" \
 --model_task="${MODEL_TASK}" \
