@@ -18,6 +18,8 @@ def main():
     args = get_args()
     set_seed(args.seed)
 
+    print(args.use_old_models)  # TODO: remove later
+
     config_path = Path(args.config).resolve()
     with open(config_path, "r") as f:
         params = json.load(f)
@@ -139,6 +141,7 @@ def main():
 
     # ----------Regression step----------
     args.num_outputs = 1
+    eps = 1 if args.process_rate in ["d_qnc_sc", "d_qc_sc"] else 1e-13
     if params["num_classes"] == 2:
         _, _, mean, std, min_val, max_val, max_abs_val = preprocessing(
             args,
@@ -150,7 +153,7 @@ def main():
         )
         X_pos = transform_features(args, mean, std, min_val, max_val, max_abs_val, X_pos, direction="apply")
         y_pred_pos = ml_prediction(args, X_pos, model_task="regression", model_type=params["regressor"])
-        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation")
+        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation", eps=eps)
         hexbin_scatter_plot(args, y_pos, y_pred_pos)
         y_pred_final = np.concatenate((np.zeros(len(df_0)), y_pred_pos), axis=0)
         y_true_final = np.concatenate((df_0["true_values"].to_numpy(), y_pos), axis=0)
@@ -177,8 +180,8 @@ def main():
         X_neg = transform_features(args, mean, std, min_val, max_val, max_abs_val, X_neg, direction="apply")
         y_pred_pos = ml_prediction(args, X_pos, model_task="regression", model_type=params["regressor"])
         y_pred_neg = ml_prediction(args, X_neg, model_task="regression", model_type=params["regressor"])
-        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation_pos")
-        compute_metrics(args, y_neg, y_pred_neg, filename_prefix="regression_evaluation_neg")
+        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation_pos", eps=eps)
+        compute_metrics(args, y_neg, y_pred_neg, filename_prefix="regression_evaluation_neg", eps=eps)
         hexbin_scatter_plot(args, y_pos, y_pred_pos)
         hexbin_scatter_plot(args, y_neg, y_pred_neg)
         y_pred_final = np.concatenate((y_pred_neg, np.zeros(len(df_0)), y_pred_pos), axis=0)

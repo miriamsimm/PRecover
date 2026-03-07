@@ -3,12 +3,13 @@
 import copy
 from datetime import datetime
 import os
+import sys
 import time
 # Related third party imports
+from cmcrameri import cm
 import joblib
 import matplotlib.pyplot as plt
 import numpy as np
-from cmcrameri import cm
 from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.metrics import r2_score
@@ -16,7 +17,7 @@ import torch
 from xgboost import XGBRegressor, XGBClassifier
 # TODO: remove before publishing
 import PRecover.models as models
-import sys
+
 sys.modules["models"] = models
 plt.rcParams['ytick.major.pad'] = 10
 plt.rcParams['xtick.major.pad'] = 10
@@ -36,10 +37,8 @@ class FeedForwardNN(torch.nn.Module):
     ):
         super().__init__()
         layers = []
-
         layers.append(torch.nn.Linear(num_variables, num_nodes))
         layers.append(activation_function())
-
         for _ in range(num_layers-1):
             layers.append(torch.nn.Linear(num_nodes, num_nodes))
             layers.append(activation_function())

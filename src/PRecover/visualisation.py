@@ -1,5 +1,6 @@
 # PEP8
 # Standard library imports
+import argparse
 from datetime import datetime, timedelta
 import json
 import math
@@ -21,8 +22,6 @@ import matplotlib.tri as tri
 import numpy as np
 import pandas as pd
 import xarray as xr
-# Local application/library specific imports
-# from PRecover.utils import get_args, set_seed
 
 plt.rcParams['ytick.major.pad'] = 10
 plt.rcParams['xtick.major.pad'] = 10
@@ -175,9 +174,8 @@ def vertical_profiles(args):
                     average_values_prediction_level[i, t, :] = np.zeros(len(ncells))
                 else:
                     try:
-                        # TODO: path to prediction data (sollte im Workspace liegen) -> neuer Pfad, neues Argument?
                         data = pd.read_parquet(
-                            f"{args.results_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{date_time}_results.parquet"
+                            f"{args.prediction_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{date_time}_results.parquet"
                         )
                         data = data[data["height"] == level]
                         average_values_prediction_level[i, t, :] = data[f"{process_rate}_predicted"]
@@ -245,7 +243,7 @@ def vertical_profiles(args):
     )
 
 
-def spatial_distribtion(args):
+def spatial_distribution(args):
     dom = "DOM02" if args.domain == "icepop" else "DOM01"
     time_interval = {"1min": 60, "5min": 300, "10min": 600, "30min": 1800, "60min": 3600}[args.timestep]
     if args.domain == "mosaic":
@@ -348,7 +346,7 @@ def spatial_distribtion(args):
                     else:
                         try:
                             data = pd.read_parquet(
-                                f"{args.results_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{date_time}_results.parquet"
+                                f"{args.prediction_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{date_time}_results.parquet"
                             )
                             data = data[data["height"] == level+1]
                             average_values_prediction_level[i, t, :] = data[f"{process_rate}_predicted"]
@@ -504,7 +502,7 @@ def spatial_distribtion(args):
                     gl.left_labels = False
                     gl.bottom_labels = True
                 gl.right_labels = gl.top_labels = False
-                if args.date == "20180307":
+                if args.domain == "icepop":
                     ax[i].set_extent(
                         [
                             clon_boundary.min()+0.15, clon_boundary.max()-0.15,
@@ -513,28 +511,24 @@ def spatial_distribtion(args):
                     )
 
         arr_boundaries = np.array(boundaries)
-        # if args.date == "20230623" :
-        #    pad=0.01
-        #    shrink=0.521
-        # elif args.date == "20180307":
-        #    pad=0.01
-        #    if process_rate == "d_qi_dep":
-        #       shrink=0.761
-        #    else:
-        #       shrink=0.767
-        # else:
-        #    pad=0.01
-        #    if process_rate == "d_qi_dep":
-        #       shrink=0.761
-        #    else:
-        #       shrink=0.767
+        if args.domain == "icond2":  # 20230623: 0.525, pad=0.01 (0.519 for d_qi_dep)
+            pad = 0.01
+            shrink = 0.521
+        elif args.domain == "icepop":  # 20180307: 0.768, 0.761 for d_qi_dep, no pad
+            pad = 0.01
+            if process_rate == "d_qi_dep":
+                shrink = 0.761
+            else:
+                shrink = 0.767
+        else:  # 20200903: 0.767, (0.761 for d_qi_dep), no pad
+            pad = 0.00
+            if process_rate == "d_qi_dep":
+                shrink = 0.761
+            else:
+                shrink = 0.767
 
-        # 20230623: 0.525, pad=0.01 (0.519 for d_qi_dep)
-        # 20200903: 0.767, (0.761 for d_qi_dep), no pad
-        # 20180307: 0.768, 0.761 for d_qi_dep, no pad
-
-        cbar_2 = fig.colorbar(im_2, ax=ax[1], orientation='vertical', shrink=0.767)  # , pad=0.01) # 20180307: 0.767, 20230623: 0.521 (0.515), pad=0.01
-        cbar_3 = fig.colorbar(im_3, ax=ax[2], orientation='vertical', shrink=0.767)  # , pad=0.01) # 20180307: 0.767, 20230623: 0.521, pad=0.01 # 0.761
+        cbar_2 = fig.colorbar(im_2, ax=ax[1], orientation='vertical', shrink=shrink, pad=pad)
+        cbar_3 = fig.colorbar(im_3, ax=ax[2], orientation='vertical', shrink=shrink, pad=pad)
         if args.domain == "icond2":
             cbar_2.set_ticks(ticks=boundaries[::2], labels=create_ticks(arr_boundaries[::2]))
         else:
@@ -545,8 +539,10 @@ def spatial_distribtion(args):
             r"$-1.0$", r"$-0.8$", r"$-0.6$", r"$-0.4$", r"$-0.2$", r"$0.0$",
             r"$0.2$", r"$0.4$", r"$0.6$", r"$0.8$", r"$1.0$"
         ]
-        cbar_3.set_ticks(ticks=diff_boundaries[::2], labels=ticks_diff)  # [rf"{b:.2f}" for b in diff_boundaries][::2]) #[f"{b:.2f}" for b in diff_boundaries]
-        cbar_2.set_label(rf"{process_rate_names[process_rate]}")  # / $\mathrm{{kg}}\,\mathrm{{kg}}^{{-1}}\,(600\,\mathrm{{s}})^{{-1}}$")
+        cbar_3.set_ticks(ticks=diff_boundaries[::2], labels=ticks_diff)
+        cbar_2.set_label(
+            rf"{process_rate_names[process_rate]} / $\mathrm{{kg}}\,\mathrm{{kg}}^{{-1}}\,(600\,\mathrm{{s}})^{{-1}}$"
+        )
         cbar_3.set_label(r"Normalized difference")
 
         ax[0].set_title("ICON Output")
@@ -561,13 +557,24 @@ def spatial_distribtion(args):
 
 
 def main():
-    # TODO: define own args or reuse from utils
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--plot_type", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--prediction_path", type=str)
+    parser.add_argument("--config")
+    parser.add_argument("--date", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--domain", type=str, default="icond2")
+    args = parser.parse_args()
 
-    # needed args: config, data_path (= path to ICON data), output_path (=path to save results, needs to be base path for saving/loading data and saving plots) -> folder plotting_todo/vertical_profiles
-
-
-    vertical_profiles(args)
-    spatial_map(args)
+    if args.plot_type == "vertical_profiles":
+        vertical_profiles(args)
+    elif args.plot_type == "spatial_distribution":
+        spatial_distribution(args)
+    else:
+        raise ValueError(f"Invalid plot type: {args.plot_type}")
 
 
 if __name__ == "__main__":

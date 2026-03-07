@@ -14,6 +14,8 @@ SAMPLE_SIZE=1e7
 # PREDICTION_INTERVALS="True" # TODO: add option later
 SEED=42
 
+USE_OLD_MODELS="--use_old_models"  # TODO: remove later
+
 PROCESS_RATES="d_qr_ac" #  d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
 DOMAIN="icond2" # "mosaic" "icepop"
 
@@ -310,6 +312,7 @@ python -m PRecover.training.combined_evaluation \
 --scaling_method="${SCALING_METHOD}" \
 --sample_size="${SAMPLE_SIZE}" \
 --transform="${TRANSFORM}" \
+${USE_OLD_MODELS}
 
 EOF_evaluation
 # --prediction_intervals="${PREDICTION_INTERVALS}" \ # TODO: add option later

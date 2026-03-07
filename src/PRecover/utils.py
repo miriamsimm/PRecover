@@ -8,15 +8,15 @@ import sys
 # Related third party imports
 import numpy as np
 import pandas as pd
-import torch
 from sklearn.metrics import (
-    r2_score, mean_squared_error, mean_absolute_error, 
+    r2_score, mean_squared_error, mean_absolute_error,
     mean_absolute_percentage_error, root_mean_squared_error
 )
 from sklearn.metrics import (
-    accuracy_score, precision_score, recall_score, 
+    accuracy_score, precision_score, recall_score,
     f1_score, matthews_corrcoef, classification_report
 )
+import torch
 import xarray as xr
 import yaml
 # Local application/library specific imports
@@ -48,6 +48,7 @@ def get_args():
     parser.add_argument("--num_outputs", type=int)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--n_tasks", type=int)
+    parser.add_argument('--use_old_models', action='store_true')  # TODO: remove later
     args = parser.parse_args()
     return args
 
@@ -108,9 +109,16 @@ def preprocessing(
     filename = f"{file_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
     print(f"File path: {file_path}, data path: {data_path}, filename: {filename}")
 
-    if not os.path.exists(filename) and all(os.path.exists(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
+    if not os.path.exists(filename) and all(
+        os.path.exists(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+        for date in dates
+    ):
         data = pd.concat(
-            [xr.open_dataset(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc").to_dataframe().reset_index(drop=True)[variables] for date in dates]
+            [
+                xr.open_dataset(
+                    f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+                    ).to_dataframe().reset_index(drop=True)[variables] for date in dates
+            ]
             ).to_numpy()
 
         if process_rate in [
@@ -196,7 +204,11 @@ def preprocessing(
         features = data[:, :-1]
         labels = data[:, -1]
 
-    elif os.path.exists(filename) and all(os.path.exists(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc") for date in dates):
+    elif os.path.exists(filename) and all(
+        os.path.exists(
+            f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+        ) for date in dates
+    ):
         data = np.load(filename)
         features = data["features"]
         labels = data["labels"]
@@ -239,6 +251,8 @@ def ml_prediction(args, X, model_task, model_type):
         file_path = f"{base_path}/{args.integration_mode}_{args.timestep}"
     else:
         file_path = f"{args.output_path}"
+    if args.use_old_models:
+        file_path = f"/hkfs/work/workspace/scratch/pz4990-output_training/{args.integration_mode}_{args.timestep}"
     with open(f"{file_path}/configs/config_{args.process_rate}.yml", "r") as f:
         model_params = yaml.safe_load(f)
     model_params = model_params[model_task][model_type]
@@ -250,7 +264,7 @@ def ml_prediction(args, X, model_task, model_type):
             num_nodes=model_params["hyperparameters"]["num_nodes"],
             num_layers=model_params["hyperparameters"]["num_layers"],
             learning_rate=model_params["hyperparameters"]["learning_rate"],
-            weight_decay=model_params["hyperparameters"]["weight_decay"],
+            weight_decay=model_params["hyperparameters"]["decay_factor"] if args.use_old_models else model_params["hyperparameters"]["weight_decay"],
             batch_size=model_params["hyperparameters"]["batch_size"],
             loss=model_params["hyperparameters"]["loss"],
             activation_function=model_params["hyperparameters"]["activation_function"],
@@ -258,7 +272,10 @@ def ml_prediction(args, X, model_task, model_type):
             device=device,
             model_task=model_task
         )
-        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{args.process_rate}.pt"
+        if args.use_old_models:
+            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_pytorch_{args.process_rate}.pt"
+        else:
+            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{args.process_rate}.pt"
     elif model_type == "rf":
         model = RF(
             args,
@@ -276,7 +293,7 @@ def ml_prediction(args, X, model_task, model_type):
             args,
             n_estimators=model_params["hyperparameters"]["n_estimators"],
             max_depth=model_params["hyperparameters"]["max_depth"],
-            learning_rate=model_params["hyperparameters"]["learning_rate"],
+            learning_rate=model_params["hyperparameters"]["eta"] if args.use_old_models else model_params["hyperparameters"]["learning_rate"],
             gamma=model_params["hyperparameters"]["gamma"],
             min_child_weight=model_params["hyperparameters"]["min_child_weight"],
             subsample=model_params["hyperparameters"]["subsample"],
@@ -296,7 +313,7 @@ def ml_prediction(args, X, model_task, model_type):
 
 
 def compute_metrics(
-    args, y_true, y_pred, dataset="test", return_scores=False, filename_prefix=None
+    args, y_true, y_pred, dataset="test", return_scores=False, filename_prefix=None, eps=None
 ):
     """ Compute and print evaluation metrics.
 
@@ -325,12 +342,11 @@ def compute_metrics(
             mae = mean_absolute_error(y_true, y_pred)
             mape = mean_absolute_percentage_error(y_true, y_pred)
             var = np.var(y_true - y_pred)
-            eps = 1e-15
             r2_log = r2_score(np.log(np.abs(y_true) + eps), np.log(np.abs(y_pred) + eps))
             if return_scores:
                 return rmse, r2
             else:
-                print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n VAR: {var:.4e} \n R² (log): {r2_log:.4e} \n R²: {r2:.4e}")
+                print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n Variance: {var:.4e} \n R² (log): {r2_log:.4e} \n R²: {r2:.4e}")
                 with open(filename, open_) as f:
                     f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {var} {r2_log} {r2}\n")
         else:
@@ -341,12 +357,11 @@ def compute_metrics(
                 mae = mean_absolute_error(y_true, y_pred)
                 mape = mean_absolute_percentage_error(y_true, y_pred)
                 var = np.var(y_true - y_pred)
-                eps = 1e-15
                 r2_log = r2_score(np.log(np.abs(y_true) + eps), np.log(np.abs(y_pred) + eps))
                 if return_scores:
                     return rmse, r2
                 else:
-                    print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n VAR: {var:.4e} \n R² (log): {r2_log:.4e} \n R²: {r2:.4e}")
+                    print(f"Evaluation: \n MSE: {mse:.4e} \n RMSE: {rmse:.4e} \n MAE: {mae:.4e} \n MAPE: {mape:.4e} \n Variance: {var:.4e} \n R² (log): {r2_log:.4e} \n R²: {r2:.4e}")
                     with open(filename, open_) as f:
                         f.write(f"{dataset}: {mse} {rmse} {mae} {mape} {var} {r2_log} {r2}\n")
             else:
