@@ -4,20 +4,48 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "PRecover"
-description = "Process rate recovery with machine learning" # TODO: add description, DOI?
+description = "Process rate recovery with machine learning"
 authors = [
     {name = "Miriam Simm", email = "miriam.simm@kit.edu"},
 ]
 version = "0.1.0"
-readme = "README.md" # TODO: edit readme
-license = "MIT" # TODO: add license
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+
+[project.urls]
+Repository = "https://github.com/miriamsimm/MPR_recovery"
+Preprint = "https://github.com/me/spam.git" # TODO: add DOI
+
+# TODO: pin version numbers once the environment is finalised
+# TODO: add any remaining runtime dependencies
 dependencies = [
     "numpy",
+    "pandas",
+    "xarray",
     "torch",
-    # TODO: add dependencies
+    "scikit-learn",
+    "xgboost",
+    "joblib",
+    "dask[distributed]",
+    "dask-mpi",
+    "mpi4py",
+    "pyyaml",
+    "cmcrameri",
+    "matplotlib",
+    "cartopy",
+    "wradlib",
+]
+
+# Optional dependencies (not required for core training/prediction pipeline)
+[project.optional-dependencies]
+radolan = [
+    # Required only for plotting/plot_radolan.py (RADOLAN precipitation plots).
+    # Install with: pip install "PRecover[radolan]"
+    "wradlib",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# TODO: help, other commands: https://packaging.python.org/en/latest/guides/writing-pyproject-toml/
+# https://packaging.python.org/en/latest/guides/writing-pyproject-toml/

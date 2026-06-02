@@ -19,7 +19,7 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-1],
         "full_name": "Autoconversion",
-        "classifier": "nn",
+        "classifier": "rf",
         "regressor": "rf"
     },
     "d_qr_acc": {
@@ -42,7 +42,7 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-1],
         "full_name": "Accretion",
-        "classifier": "nn",
+        "classifier": "xgb",
         "regressor": "nn"
     },
     "d_qnc_sc": {
@@ -65,7 +65,7 @@
         "num_classes": 2,
         "axis_limits": [1e0, 1e9],
         "full_name": "Cloud droplet self-collection",
-        "classifier": "nn",
+        "classifier": "xgb",
         "regressor": "nn"
     },
     "d_qnr_sc": {
@@ -139,7 +139,7 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Evaporation of melting snow, graupel, hail",
-        "classifier": "xgb",
+        "classifier": "rf",
         "regressor": "nn"
     },
     "d_qc_rime_i": {
@@ -166,8 +166,8 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-1],
         "full_name": "Riming of ice with cloud droplets",
-        "classifier": "xgb",
-        "regressor": "rf"
+        "classifier": "rf",
+        "regressor": "nn"
     },
     "d_qc_rime_s": {
         "input_variables": [
@@ -197,7 +197,7 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-1],
         "full_name": "Riming of snow with cloud droplets",
-        "classifier": "xgb",
+        "classifier": "rf",
         "regressor": "rf"
     },
     "d_qc_rime_gh": {
@@ -224,7 +224,7 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-1],
         "full_name": "Riming of graupel or hail with cloud droplets",
-        "classifier": "xgb",
+        "classifier": "rf",
         "regressor": "nn"
     },
     "d_qr_rime_i": {
@@ -251,8 +251,8 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Riming of ice with raindrops",
-        "classifier": "xgb",
-        "regressor": "rf"
+        "classifier": "rf",
+        "regressor": "nn"
     },
     "d_qr_rime_s": {
         "input_variables": [
@@ -320,7 +320,7 @@
         "axis_limits": [1e-12, 1e-1],
         "full_name": "Riming of graupel or hail with raindrops",
         "classifier": "xgb",
-        "regressor": "rf"
+        "regressor": "nn"
     },
     "d_qx_riming": {
         "input_variables": [
@@ -383,7 +383,7 @@
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Homogeneous ice nucleation",
         "classifier": "rf",
-        "regressor": "nn"
+        "regressor": "rf"
     },
     "d_qi_hom_wind": {
         "input_variables": [
@@ -478,7 +478,7 @@
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Ice melting",
         "classifier": "rf",
-        "regressor": "rf"
+        "regressor": "xgb"
     },
     "d_qc_melt_wind": {
         "input_variables": [
@@ -539,7 +539,7 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Rain production by melting",
-        "classifier": "xgb",
+        "classifier": "rf",
         "regressor": "nn"
     },
     "d_qr_rf": {
@@ -557,8 +557,8 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Rain freezing to snow, graupel and hail",
-        "classifier": "nn",
-        "regressor": "rf"
+        "classifier": "rf",
+        "regressor": "nn"
     },
     "d_qi_rf": {
         "input_variables": [
@@ -580,7 +580,7 @@
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Rain freezing to ice",
         "classifier": "rf",
-        "regressor": "nn"
+        "regressor": "xgb"
     },
     "d_qg_rf": {
         "input_variables": [
@@ -601,8 +601,8 @@
         "num_classes": 2,
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Rain freezing to graupel",
-        "classifier": "rf",
-        "regressor": "rf"
+        "classifier": "nn",
+        "regressor": "nn"
     },
     "d_qh_rf": {
         "input_variables": [
@@ -624,7 +624,7 @@
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Rain freezing to hail",
         "classifier": "xgb",
-        "regressor": "rf"
+        "regressor": "xgb"
     },
     "d_qi_dep": {
         "input_variables": [
@@ -665,7 +665,7 @@
         "num_classes": 3,
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Vapor deposition on snow",
-        "classifier": "nn",
+        "classifier": "xgb",
         "regressor": "nn"
     },
     "d_qg_dep": {
@@ -686,7 +686,7 @@
         "num_classes": 3,
         "axis_limits": [1e-12, 1e-3],
         "full_name": "Vapor deposition on graupel",
-        "classifier": "nn",
+        "classifier": "rf",
         "regressor": "nn"
     },
     "d_qh_dep": {

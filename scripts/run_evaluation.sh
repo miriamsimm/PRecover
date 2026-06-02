@@ -11,7 +11,9 @@ INTEGRATION_MODE="inst" # "inst"
 TRANSFORM="log"
 SCALING_METHOD="minmax" # "z", "maxabs"
 SAMPLE_SIZE=1e7
-# PREDICTION_INTERVALS="True" # TODO: add option later
+PREDICTION_INTERVALS="True"
+METHOD="cqr" # "cqr", "scp"
+CQR_MODEL="nn"
 SEED=42
 
 USE_OLD_MODELS="--use_old_models"  # TODO: remove later
@@ -19,8 +21,8 @@ USE_OLD_MODELS="--use_old_models"  # TODO: remove later
 PROCESS_RATES="d_qr_ac" #  d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
 DOMAIN="icond2" # "mosaic" "icepop"
 
+# TODO: remove settings everywhere before publishing
 EMAIL=miriam.simm@kit.edu
-NOTIFICATIONS="END,FAIL,REQUEUE"
 ACCOUNT=hk-project-test-p0027053
 CPU_PARTITION=cpuonly
 GPU_PARTITION=accelerated
@@ -94,7 +96,7 @@ fi
 DATA_PATH="${OUTPUT_PATH}/datasets/$MODEL_TASK" # Workspace for generated datasets
 SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
 TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
-PLOT_PATH="${OUTPUT_PATH}/plots/${MODEL_TASK}" # Directory for plots
+PLOT_PATH="${OUTPUT_PATH}/plots/${MODEL_TASK}" # Directory for plots # TODO: remove if not needed?
 RESULTS_PATH="${OUTPUT_PATH}/results/${MODEL_TASK}" # Directory for results
 
 if [ ! -d $DATA_PATH ]; then
@@ -195,7 +197,6 @@ echo "Running scripts for process rate: $PROCESS_RATE"
 declare -a all_jobs_load_data=()
 for DATE in $DATES; do
 	if [ ! -e "${DATA_PATH}/${PROCESS_RATE}_${DATE}_${INTEGRATION_MODE}_${TIMESTEP}.nc" ]; then
-		# TODO: check if this is still needed
         if [[ ${PROCESS_RATE} = "d_qi_homhet" ]] || [[ ${PROCESS_RATE} = "d_qr_melt" ]] || [[ ${PROCESS_RATE} = "d_qx_riming" ]] || [[ ${PROCESS_RATE} = "d_qc_rime_s" ]] || [[ ${PROCESS_RATE} = "d_qr_rime_s" ]]; then
 			PARTITION=$LARGE_PARTITION
 		else 
@@ -312,10 +313,12 @@ python -m PRecover.training.combined_evaluation \
 --scaling_method="${SCALING_METHOD}" \
 --sample_size="${SAMPLE_SIZE}" \
 --transform="${TRANSFORM}" \
+--prediction_intervals="${PREDICTION_INTERVALS}" \
+--method="${METHOD}" \
+--cqr_model="${CQR_MODEL}" \
 ${USE_OLD_MODELS}
 
 EOF_evaluation
-# --prediction_intervals="${PREDICTION_INTERVALS}" \ # TODO: add option later
 
 chmod +x "$script_path"
 job=$(sbatch --parsable "$script_path")

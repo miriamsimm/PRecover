@@ -1,13 +1,16 @@
-# PEP8
-# Standard library imports
+# ----------------------------------------PRecover: training.py----------------------------------------- #
+# Author: Miriam Simm                                                                                    #
+# Email: miriam.simm@kit.edu                                                                             #
+# Description: ML training script for deterministic classification and regression models (NN, RF, XGB)   #
+# Loads preprocessed data → reads hyperparameters from config → trains model → evaluates on the test set #
+# ------------------------------------------------------------------------------------------------------ #
+
 import json
 import os
 from pathlib import Path
-# Related third party imports
 import numpy as np
 import torch
 import yaml
-# Local application/library specific imports
 from PRecover.models import NN, RF, XGB, BaselineModel
 from PRecover.training.plot_training import confusion_matrix_plot, hexbin_scatter_plot, pdf_plot, scatter_plot
 from PRecover.utils import compute_metrics, get_args, preprocessing, set_seed
@@ -17,9 +20,13 @@ def main():
     args = get_args()
     set_seed(args.seed)
 
-    if args.process_rate.endswith("_pos") or args.process_rate.endswith("_neg") \
-        or args.process_rate.endswith("_wind") or args.process_rate.endswith("_avg") \
-            or args.process_rate.endswith("_thr"):
+    if (
+        args.process_rate.endswith("_pos")
+        or args.process_rate.endswith("_neg")
+        or args.process_rate.endswith("_wind")
+        or args.process_rate.endswith("_avg")
+        or args.process_rate.endswith("_thr")
+    ):
         args.current_process_rate = args.process_rate.rsplit("_", 1)[0]
     else:
         args.current_process_rate = args.process_rate
@@ -32,60 +39,67 @@ def main():
     else:
         params = params[args.current_process_rate]
     print(f"Process rate: {args.current_process_rate}, Parameters: {params}")
+
     if args.integration_mode == "acc":
-        variables = params["input_variables"]
-        + [f"{var}_prev" for var in params["variables_previous_timestep"]]
-        + [args.current_process_rate]
+        variables = (
+            params["input_variables"]
+            + [f"{var}_prev" for var in params["variables_previous_timestep"]]
+            + [args.current_process_rate]
+        )
     else:
         variables = params["input_variables"] + [args.current_process_rate]
 
-    with open(f"{args.output_path}/configs/config_{args.process_rate}.yml", "r") as f:
+    with open(
+        f"{args.output_path}/configs/config_{args.process_rate}.yml", "r"
+    ) as f:
         model_params = yaml.safe_load(f)
     model_params = model_params[args.model_task][args.model]
 
-    # ----------Add arguments----------
     args.num_outputs = params["num_classes"] if args.model_task == "classification" else 1
     args.process_rate_name = params["full_name"]
     args.threshold = params["threshold"] if args.model_task == "classification" else None
-    print(f"Model parameters: {model_params}")
-
     print(
-        f"Using process rate: {args.current_process_rate}", f"num_outputs: {args.num_outputs}",
-        f"threshold: {args.threshold}", sep="\n"
+        f"Num_outputs: {args.num_outputs}",
+        f"Threshold: {args.threshold}", sep="\n"
+        f"Model parameters: {model_params}"
     )
 
-    X_train, y_train, mean, std, min_val, max_val, max_abs_val = preprocessing(
+    X_train, y_train, mean, std, min_val, max_val, max_abs, tot_num = preprocessing(
         args,
         variables=variables,
         dataset="training",
         dates=["20220216", "20220415", "20220616", "20220819", "20221018", "20221216"],
         num_samples=args.sample_size
     )
-    X_val, y_val, _, _, _, _, _ = preprocessing(
+    X_val, y_val, _, _, _, _, _, _ = preprocessing(
         args,
         variables=variables,
         dataset="validation",
         dates=["20220117", "20220315", "20220519", "20220717", "20220916", "20221117"],
-        num_samples=1.25e6,
-        mean=mean, std=std, min_val=min_val, max_val=max_val, max_abs_val=max_abs_val
+        num_samples=tot_num * 0.1,
+        mean=mean, std=std, min_val=min_val, max_val=max_val, max_abs=max_abs
     )
-    X_test, y_test, _, _, _, _, _ = preprocessing(
+    X_test, y_test, _, _, _, _, _, _ = preprocessing(
         args,
         variables=variables,
         dataset="test",
         dates=["20230121", "20230223", "20230325", "20230423", "20230522", "20230623", "20230723"],
-        num_samples=1.25e6,
-        mean=mean, std=std, min_val=min_val, max_val=max_val, max_abs_val=max_abs_val
+        num_samples=tot_num * 0.1,
+        mean=mean, std=std, min_val=min_val, max_val=max_val, max_abs=max_abs
     )
-    y_test = np.exp(y_test) if args.transform == "log" and args.model_task == "regression" else y_test
+    y_test = (
+        np.exp(y_test)
+        if args.transform == "log" and args.model_task == "regression"
+        else y_test
+    )
 
-    # ----------Baseline Model----------
+    # ----------Baseline Model---------- #
     baseline_model = BaselineModel(args)
     baseline_model.fit(X_train, y_train)
     y_pred_baseline = baseline_model.predict(X_test)
     compute_metrics(args, y_test, y_pred_baseline, filename_prefix="baseline")
 
-    # ----------ML Models----------
+    # ----------ML Models---------- #
     if args.model == "nn":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         print("Using GPU: ", torch.cuda.is_available())
@@ -136,7 +150,7 @@ def main():
         model.fit(X_train, y_train, X_val, y_val)
 
     y_pred = model.predict(X_test)
-    compute_metrics(args, y_test, y_pred, dataset="test")
+    compute_metrics(args, y_test, y_pred)
     if args.model_task == "classification":
         confusion_matrix_plot(args, y_test, y_pred)
     else:

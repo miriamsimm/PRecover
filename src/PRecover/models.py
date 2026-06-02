@@ -1,11 +1,17 @@
-# PEP8
-# Standard library imports
+# --------------------------------------------PRecover: models.py--------------------------------------------- #
+# Author: Miriam Simm                                                                                          #
+# Email: miriam.simm@kit.edu                                                                                   #
+# Description: ML model classes for NN (PyTorch), RF (scikit-learn), XGB (XGBoost), and a linear BaselineModel #
+# Each class has the following methods: build(), fit(), predict(), save(), load()                              #
+# Additional methods NN class: save_checkpoint(), load_checkpoint(), plot_training()                           #
+# Additional methods RF class: feature_importance()                                                            #
+# ------------------------------------------------------------------------------------------------------------ #
+
 import copy
 from datetime import datetime
 import os
-import sys
+from pathlib import Path
 import time
-# Related third party imports
 from cmcrameri import cm
 import joblib
 import matplotlib.pyplot as plt
@@ -15,22 +21,24 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.metrics import r2_score
 import torch
 from xgboost import XGBRegressor, XGBClassifier
-# TODO: remove before publishing
-import PRecover.models as models
+# import PRecover.models as models  # TODO: remove before publishing
+# import sys
+# sys.modules["models"] = models  # TODO: what is this? -> remove this
 
-sys.modules["models"] = models
 plt.rcParams['ytick.major.pad'] = 10
 plt.rcParams['xtick.major.pad'] = 10
-plt.rc('text', usetex=True)
-plt.rcParams.update({
-    "text.usetex": True,
-    "text.latex.preamble": r"\usepackage{amsmath}\usepackage{amssymb}",
-    "font.family": "sans-serif",
-    "font.size": 15
-})
+plt.rcParams.update(
+    {
+        "text.usetex": True,
+        "text.latex.preamble": r"\usepackage{amsmath}\usepackage{amssymb}",
+        "font.family": "sans-serif",
+        "font.size": 16,
+    }
+)
 cm_colors = cm.batlow(np.linspace(0, 1, 10))
 
 
+# ---------------Neural Network (NN)--------------- #
 class FeedForwardNN(torch.nn.Module):
     def __init__(
         self, num_nodes, num_layers, activation_function, num_variables, num_outputs
@@ -39,7 +47,7 @@ class FeedForwardNN(torch.nn.Module):
         layers = []
         layers.append(torch.nn.Linear(num_variables, num_nodes))
         layers.append(activation_function())
-        for _ in range(num_layers-1):
+        for _ in range(num_layers - 1):
             layers.append(torch.nn.Linear(num_nodes, num_nodes))
             layers.append(activation_function())
         layers.append(torch.nn.Linear(num_nodes, num_outputs))
@@ -73,13 +81,16 @@ class EarlyStopping:
 class NN:
     def __init__(
         self, args,
-        num_nodes=256, num_layers=3, learning_rate=0.001,
-        weight_decay=1e-6, batch_size=256, loss="mse",
-        activation_function="relu", num_variables=10, device="cpu", model_task=None
+        num_nodes=256, num_layers=3, learning_rate=0.001, weight_decay=1e-6, batch_size=256, loss="mse",
+        activation_function="relu", num_variables=10, device="cpu", model_task=None, process_rate=None
     ):
-        self.process_rate = args.process_rate
+        self.process_rate = args.process_rate if process_rate is None else process_rate
         self.model_task = args.model_task if model_task is None else model_task
-        self.output_path = args.output_path
+        self.output_path = (
+            args.output_path
+            if model_task is None
+            else f"{Path(args.output_path).parents[1]}/{args.integration_mode}_{args.timestep}"
+        )
         self.transform = args.transform
         self.num_nodes = num_nodes
         self.num_layers = num_layers
@@ -101,10 +112,10 @@ class NN:
         self.optimizer = torch.optim.Adam(
             self.model.parameters(),
             lr=self.learning_rate,
-            weight_decay=self.weight_decay
+            weight_decay=self.weight_decay,
         )
         self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            self.optimizer, mode='min', factor=0.5, patience=5
+            self.optimizer, mode="min", factor=0.5, patience=5
         )
         self.early_stopping = EarlyStopping(patience=10, delta=0.0)
 
@@ -116,13 +127,12 @@ class NN:
         if self.activation_function not in activation_functions:
             raise ValueError(f"Unsupported activation function: {self.activation_function}.")
         activation_function = activation_functions[self.activation_function]
-
         return FeedForwardNN(
             num_nodes=self.num_nodes,
             num_layers=self.num_layers,
             activation_function=activation_function,
             num_variables=self.num_variables,
-            num_outputs=self.num_outputs
+            num_outputs=self.num_outputs,
         )
 
     def fit(self, X_train, y_train, X_val, y_val, tuning=False):
@@ -176,8 +186,11 @@ class NN:
                 loss.backward()
                 self.optimizer.step()
                 train_loss += loss.cpu().item() * batch_features.size(0)
-                if self.model_task == 'regression':
-                    train_metric += r2_score(batch_labels.detach().cpu().numpy(), output.detach().cpu().numpy()) * batch_features.size(0)
+                if self.model_task == "regression":
+                    train_metric += r2_score(
+                        batch_labels.detach().cpu().numpy(),
+                        output.detach().cpu().numpy(),
+                    ) * batch_features.size(0)
                 else:
                     train_metric += (torch.argmax(output, dim=1) == batch_labels).float().mean().cpu().item()
             train_loss /= len(train_loader.dataset)
@@ -193,8 +206,11 @@ class NN:
                     output = output.squeeze()
                 loss = criterion(output, batch_labels)
                 val_loss += loss.cpu().item() * batch_features.size(0)
-                if self.model_task == 'regression':
-                    val_metric += r2_score(batch_labels.detach().cpu().numpy(), output.detach().cpu().numpy()) * batch_features.size(0)
+                if self.model_task == "regression":
+                    val_metric += r2_score(
+                        batch_labels.detach().cpu().numpy(),
+                        output.detach().cpu().numpy(),
+                    ) * batch_features.size(0)
                 else:
                     val_metric += (torch.argmax(output, dim=1) == batch_labels).float().mean().cpu().item()
             val_loss /= len(val_loader.dataset)
@@ -204,8 +220,10 @@ class NN:
 
             torch.cuda.synchronize() if torch.cuda.is_available() else None
             t1 = time.time()
-            tdiff = t1-t0
-            print(f"CV: Epoch {epoch+1}, elapsed time: {tdiff:.2f}s, train loss: {train_loss:.4f}, val loss: {val_loss:.4f}")
+            print(
+                f"CV: Epoch {epoch+1}, elapsed time: {t1-t0:.2f}s, "
+                f"train loss: {train_loss:.4f}, val loss: {val_loss:.4f}"
+            )
             self.early_stopping(val_loss, self.model)
 
             if not tuning:
@@ -216,10 +234,12 @@ class NN:
 
         if not tuning:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            if not os.path.exists(f"{self.output_path}/saved_models/{self.model_task}/model_metadata"):
-                os.makedirs(f"{self.output_path}/saved_models/{self.model_task}/model_metadata")
+            metadata_dir = f"{self.output_path}/saved_models/{self.model_task}/model_metadata"
+
+            os.makedirs(metadata_dir, exist_ok=True)
             with open(
-                f"{self.output_path}/saved_models/{self.model_task}/model_metadata/nn_{self.process_rate}_metadata_{timestamp}.txt", "w"
+                f"{metadata_dir}/nn_{self.process_rate}_metadata_{timestamp}.txt",
+                "w"
             ) as f:
                 f.write(f"Date and time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
                 f.write(f"Process rate: {self.process_rate}\n")
@@ -230,7 +250,7 @@ class NN:
                 f.write(f"Max epochs: {max_epochs}\n")
                 f.write(f"Final epoch: {epoch+1}\n")
             np.savez(
-                f"{self.output_path}/saved_models/{self.model_task}/model_metadata/nn_{self.process_rate}_training_history.npz",
+                f"{metadata_dir}/nn_{self.process_rate}_training_history.npz",
                 train_losses=np.array(self.train_losses),
                 val_losses=np.array(self.val_losses),
                 train_metrics=np.array(self.train_metrics),
@@ -252,8 +272,7 @@ class NN:
 
     def save_checkpoint(self, epoch):
         checkpoint_path = f"{self.output_path}/saved_models/{self.model_task}/checkpoints"
-        if not os.path.exists(checkpoint_path):
-            os.makedirs(checkpoint_path)
+        os.makedirs(checkpoint_path, exist_ok=True)
         checkpoint_file = f"{checkpoint_path}/nn_checkpoint_{self.process_rate}.pt"
         torch.save({
             'epoch': epoch,
@@ -261,13 +280,13 @@ class NN:
             'optimizer_state_dict': self.optimizer.state_dict(),
             'scheduler_state_dict': self.scheduler.state_dict(),
             # TODO: change this when publishing
-            # 'early_stopping': {
-            #     'best_loss': self.early_stopping.best_loss,
-            #     'counter': self.early_stopping.counter,
-            #     'stop_training': self.early_stopping.stop_training,
-            #     'best_model_state': self.early_stopping.best_model_state
-            # },
-            'early_stopping': self.early_stopping,  # TODO: remove this when publishing
+            'early_stopping': {
+                'best_loss': self.early_stopping.best_loss,
+                'counter': self.early_stopping.counter,
+                'stop_training': self.early_stopping.stop_training,
+                'best_model_state': self.early_stopping.best_model_state
+            },
+            # 'early_stopping': self.early_stopping,  # TODO: remove this when publishing
             'train_losses': self.train_losses,
             'val_losses': self.val_losses,
             'train_metrics': self.train_metrics,
@@ -280,16 +299,17 @@ class NN:
         checkpoint_file = f"{checkpoint_path}/nn_checkpoint_{self.process_rate}.pt"
         print(f"Checkpoint found at {checkpoint_file}.")
         if os.path.exists(checkpoint_file):
-            checkpoint = torch.load(checkpoint_file, weights_only=False)  # TODO: remove "weights_only=False" before publishing
+            checkpoint = torch.load(checkpoint_file, weights_only=False)  # TODO: should this be True or False?
             self.model.load_state_dict(checkpoint['model_state_dict'])
             self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
             self.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
-            # TODO: change this when publishing
-            # self.early_stopping.best_loss = checkpoint['early_stopping']['best_loss']
-            # self.early_stopping.counter = checkpoint['early_stopping']['counter']
-            # self.early_stopping.stop_training = checkpoint['early_stopping']['stop_training']
-            # self.early_stopping.best_model_state = checkpoint['early_stopping']['best_model_state']
-            self.early_stopping = checkpoint['early_stopping']  # TODO: remove this when publishing
+            if isinstance(checkpoint['early_stopping'], dict):
+                self.early_stopping.best_loss = checkpoint['early_stopping']['best_loss']
+                self.early_stopping.counter = checkpoint['early_stopping']['counter']
+                self.early_stopping.stop_training = checkpoint['early_stopping']['stop_training']
+                self.early_stopping.best_model_state = checkpoint['early_stopping']['best_model_state']
+            else:
+                self.early_stopping = checkpoint['early_stopping']  # TODO: remove this when publishing
             start_epoch = checkpoint['epoch'] + 1
             self.train_losses = checkpoint['train_losses']
             self.val_losses = checkpoint['val_losses']
@@ -303,31 +323,39 @@ class NN:
 
     def save(self):
         torch.save(
-            self.model.state_dict(), f"{self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt"
+            self.model.state_dict(),
+            f"{self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt",
         )
-        print(f"Model saved to {self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt.")
+        print(
+            f"Model saved to {self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt."
+        )
 
     def load(self):
         self.model = self.build()
-        self.model.load_state_dict(torch.load(
-            f"{self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt",
-            weights_only=True, map_location=self.device
-        ))
+        self.model.load_state_dict(
+            torch.load(
+                f"{self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt",
+                weights_only=True,
+                map_location=self.device,
+            )
+        )
         self.model.to(self.device)
 
     def plot_training(self, args=None):
         plot_dir = f"{self.output_path}/saved_models/{self.model_task}/plots"
-        if not os.path.exists(plot_dir):
-            os.makedirs(plot_dir)
+        os.makedirs(plot_dir, exist_ok=True)
 
-        if args is not None:
-            data_file = f"{args.output_path}/saved_models/{args.model_task}/model_metadata/nn_{self.process_rate}_training_history.npz"
+        if args is not None:  # TODO: why is this needed? -> needed to load training history when not training, but maybe can be done more elegantly (is this true?)
+            data_file = (
+                f"{args.output_path}/saved_models/{args.model_task}/model_metadata/"
+                f"nn_{self.process_rate}_training_history.npz"
+            )
             data = np.load(data_file, allow_pickle=True)
             train_losses = data['train_losses']
             val_losses = data['val_losses']
             train_metrics = data['train_metrics']
             val_metrics = data['val_metrics']
-            process_rate = self.process_rate
+            process_rate = self.process_rate  # TODO: why is this needed?
         else:
             train_losses = self.train_losses
             val_losses = self.val_losses
@@ -335,8 +363,8 @@ class NN:
             val_metrics = self.val_metrics
             process_rate = self.process_rate
 
-        fig_width = 1.5*12/2.54
-        fig_height = 1.5*fig_width*2/(1+np.sqrt(5))
+        fig_width = 1.5 * 12 / 2.54
+        fig_height = 1.5 * fig_width * 2 / (1 + np.sqrt(5))
 
         plt.figure(figsize=(fig_width, fig_height))
         plt.plot(train_losses, "--", label="Training", color=cm_colors[0])
@@ -344,7 +372,9 @@ class NN:
         plt.xlabel("Epochs")
         plt.ylabel("Loss")
         plt.legend()
-        plt.savefig(f"{plot_dir}/nn_training_loss_{process_rate}.pdf", bbox_inches="tight")
+        plt.savefig(
+            f"{plot_dir}/nn_training_loss_{process_rate}.pdf", bbox_inches="tight"
+        )
         plt.clf()
         plt.close()
 
@@ -354,20 +384,26 @@ class NN:
         plt.xlabel("Epochs")
         plt.ylabel("Metric")
         plt.legend()
-        plt.savefig(f"{plot_dir}/nn_training_metric_{process_rate}.pdf", bbox_inches="tight")
+        plt.savefig(
+            f"{plot_dir}/nn_training_metric_{process_rate}.pdf", bbox_inches="tight"
+        )
         plt.clf()
         plt.close()
 
-
+# ---------------Random forest (RF)--------------- #
 class RF:
     def __init__(
         self, args,
-        n_estimators=300, max_depth=70, min_samples_split=2,
-        min_samples_leaf=2, max_features=1.0, max_samples=0.75, model_task=None
+        n_estimators=300, max_depth=70, min_samples_split=2, min_samples_leaf=2, max_features=1.0, max_samples=0.75,
+        n_jobs=144, model_task=None, process_rate=None
     ):
-        self.process_rate = args.process_rate
+        self.process_rate = args.process_rate if process_rate is None else process_rate
         self.model_task = args.model_task if model_task is None else model_task
-        self.output_path = args.output_path
+        self.output_path = (
+            args.output_path
+            if model_task is None
+            else f"{Path(args.output_path).parents[1]}/{args.integration_mode}_{args.timestep}"
+        )
         self.transform = args.transform
         self.n_estimators = n_estimators
         self.max_depth = max_depth
@@ -375,24 +411,26 @@ class RF:
         self.min_samples_leaf = min_samples_leaf
         self.max_features = max_features
         self.max_samples = max_samples
+        self.n_jobs = n_jobs
         self.random_state = args.seed
         self.model = self.build()
 
     def build(self):
-        model = RandomForestRegressor if self.model_task == 'regression' else RandomForestClassifier
-        params = {
-            'n_estimators': self.n_estimators,
-            'max_depth': self.max_depth,
-            'min_samples_split': self.min_samples_split,
-            'min_samples_leaf': self.min_samples_leaf,
-            'max_features': self.max_features,
-            'max_samples': self.max_samples,
-            'random_state': self.random_state,
-            'n_jobs': 144,
-            'verbose': 2,
-        }
+        model = (
+            RandomForestRegressor
+            if self.model_task == "regression"
+            else RandomForestClassifier
+        )
         return model(
-            **params
+            n_estimators=self.n_estimators,
+            max_depth=self.max_depth,
+            min_samples_split=self.min_samples_split,
+            min_samples_leaf=self.min_samples_leaf,
+            max_features=self.max_features,
+            max_samples=self.max_samples,
+            random_state=self.random_state,
+            n_jobs=self.n_jobs,
+            verbose=2,
         )
 
     def fit(self, X, y, X_val, y_val, tuning=False):
@@ -405,38 +443,48 @@ class RF:
         predicted_values = self.model.predict(X)
         if self.model_task == "regression" and self.transform == "log":
             predicted_values = np.exp(predicted_values)
-        print(f"Predicted values shape: {predicted_values.shape}")
         if self.model_task == "classification" and predicted_values.ndim > 1:
-            print(f"Predicted values before argmax: {predicted_values}")
             predicted_values = np.argmax(predicted_values, axis=1)
         return predicted_values
 
     def feature_importance(self):
         importances = self.model.feature_importances_
-        std = np.std([tree.feature_importances_ for tree in self.model.estimators_], axis=0)
+        std = np.std(
+            [tree.feature_importances_ for tree in self.model.estimators_], axis=0
+        )
         np.savez(
             f"{self.output_path}/saved_models/{self.model_task}/rf_feature_importance_{self.process_rate}.npz",
             importances=importances,
-            std=std
+            std=std,
         )
 
     def save(self):
-        joblib.dump(self.model, f"{self.output_path}/saved_models/{self.model_task}/rf_{self.process_rate}", compress=3)
+        joblib.dump(
+            self.model,
+            f"{self.output_path}/saved_models/{self.model_task}/rf_{self.process_rate}",
+            compress=3,
+        )
 
     def load(self):
-        self.model = joblib.load(f"{self.output_path}/saved_models/{self.model_task}/rf_{self.process_rate}")
+        self.model = joblib.load(
+            f"{self.output_path}/saved_models/{self.model_task}/rf_{self.process_rate}"
+        )
 
 
+# ---------------Gradient boosting (XGB)--------------- #
 class XGB:
     def __init__(
         self, args,
-        n_estimators=500, max_depth=10, learning_rate=0.02,
-        min_child_weight=2, subsample=1.0, gamma=0.2, reg_alpha=0.1,
-        reg_lambda=0.1, colsample_bytree=1.0, early_stopping_rounds=30, model_task=None
+        n_estimators=500, max_depth=10, learning_rate=0.02, min_child_weight=2, subsample=1.0, gamma=0.2, reg_alpha=0.1,
+        reg_lambda=0.1, colsample_bytree=1.0, early_stopping_rounds=30, n_jobs=50, model_task=None, process_rate=None
     ):
-        self.process_rate = args.process_rate
+        self.process_rate = args.process_rate if process_rate is None else process_rate
         self.model_task = args.model_task if model_task is None else model_task
-        self.output_path = args.output_path
+        self.output_path = (
+            args.output_path
+            if model_task is None
+            else f"{Path(args.output_path).parents[1]}/{args.integration_mode}_{args.timestep}"
+        )
         self.transform = args.transform
         self.num_outputs = args.num_outputs
         self.n_estimators = n_estimators
@@ -448,39 +496,49 @@ class XGB:
         self.colsample_bytree = colsample_bytree
         self.reg_alpha = reg_alpha
         self.reg_lambda = reg_lambda
+        self.n_jobs = n_jobs
         self.random_state = args.seed
         self.early_stopping_rounds = early_stopping_rounds
         self.model = self.build()
 
     def build(self):
-        model = XGBRegressor if self.model_task == 'regression' else XGBClassifier
-        params = {
-            'n_estimators': self.n_estimators,
-            'max_depth': self.max_depth,
-            'learning_rate': self.learning_rate,
-            'n_jobs': 50,
-            'gamma': self.gamma,
-            'min_child_weight': self.min_child_weight,
-            'subsample': self.subsample,
-            'colsample_bytree': self.colsample_bytree,
-            'reg_alpha': self.reg_alpha,
-            'reg_lambda': self.reg_lambda,
-            'random_state': self.random_state,
-            'eval_metric': ["mae", "rmse", "mape"] if self.model_task == 'regression' else ["error"] if self.num_outputs == 2 else ["merror"],
-            'objective': "reg:squarederror" if self.model_task == 'regression' else "binary:logistic" if self.num_outputs == 2 else "multi:softmax",
-            'num_class': self.num_outputs if self.model_task == 'classification' and self.num_outputs > 2 else None,
-            'early_stopping_rounds': self.early_stopping_rounds,
-        }
+        model = (
+            XGBRegressor if self.model_task == "regression" else XGBClassifier
+        )
         return model(
-            **params
+            n_estimators=self.n_estimators,
+            max_depth=self.max_depth,
+            learning_rate=self.learning_rate,
+            n_jobs=self.n_jobs,
+            gamma=self.gamma,
+            min_child_weight=self.min_child_weight,
+            subsample=self.subsample,
+            colsample_bytree=self.colsample_bytree,
+            reg_alpha=self.reg_alpha,
+            reg_lambda=self.reg_lambda,
+            random_state=self.random_state,
+            eval_metric=(
+                ["mae", "rmse", "mape"]
+                if self.model_task == "regression"
+                else ["error"] if self.num_outputs == 2 else ["merror"]
+            ),
+            objective=(
+                "reg:squarederror"
+                if self.model_task == "regression"
+                else "binary:logistic" if self.num_outputs == 2 else "multi:softmax"
+            ),
+            num_class=(
+                self.num_outputs
+                if self.model_task == "classification" and self.num_outputs > 2
+                else None
+            ),
+            early_stopping_rounds=self.early_stopping_rounds,
         )
 
     def fit(self, X_train, y_train, X_val, y_val, tuning=False):
-        fit_params = {
-            "eval_set": [(X_val, y_val)],
-            "verbose": True
-        }
-        self.model.fit(X_train, y_train, **fit_params)
+        self.model.fit(
+            X_train, y_train, eval_set=[(X_val, y_val)], verbose=True
+        )
         if not tuning:
             self.save()
 
@@ -488,15 +546,15 @@ class XGB:
         predicted_values = self.model.predict(X)
         if self.model_task == "regression" and self.transform == "log":
             predicted_values = np.exp(predicted_values)
-        print(f"Predicted values shape: {predicted_values.shape}")
         if self.model_task == "classification" and predicted_values.ndim > 1:
-            print(f"Predicted values before argmax: {predicted_values}")
             predicted_values = np.argmax(predicted_values, axis=1)
         return predicted_values
 
     def save(self):
         joblib.dump(
-            self.model, f"{self.output_path}/saved_models/{self.model_task}/xgb_{self.process_rate}", compress=3
+            self.model,
+            f"{self.output_path}/saved_models/{self.model_task}/xgb_{self.process_rate}",
+            compress=3,
         )
 
     def load(self):

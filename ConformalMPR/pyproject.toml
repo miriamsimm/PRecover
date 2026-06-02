@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ConformalMPR"
+description = "Calibrated conformal prediciton intervals for microphysical process rates"
+authors = [
+    {name = "Miriam Simm", email = "miriam.simm@kit.edu"},
+]
+version = "0.1.0"
+readme = "README.md"
+license = {file = 'LICENSE'}
+dependencies = [
+    "numpy",
+    "torch"
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

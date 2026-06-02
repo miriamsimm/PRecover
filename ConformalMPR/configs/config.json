@@ -1,0 +1,713 @@
+{
+    "d_qr_ac": {
+        "input_variables": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr",
+            "qv",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-1],
+        "full_name": "Autoconversion",
+        "classifier": "rf",
+        "regressor": "rf"
+    },
+    "d_qr_acc": {
+        "input_variables": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr",
+            "qv",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-1],
+        "full_name": "Accretion",
+        "classifier": "xgb",
+        "regressor": "nn"
+    },
+    "d_qnc_sc": {
+        "input_variables": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr",
+            "qv",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr"
+        ],
+        "level_bound": 22,
+        "threshold": 1.0,
+        "num_classes": 2,
+        "axis_limits": [1e0, 1e9],
+        "full_name": "Cloud droplet self-collection",
+        "classifier": "xgb",
+        "regressor": "nn"
+    },
+    "d_qnr_sc": {
+        "input_variables": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr",
+            "qv",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qnr",
+            "qc",
+            "qr"
+        ],
+        "level_bound": 22,
+        "threshold": 1.0,
+        "num_classes": 3,
+        "axis_limits": [1e0, 1e9],
+        "full_name": "Raindrop self-collection",
+        "classifier": "nn",
+        "regressor": "nn"
+    },
+    "d_qr_evap": {
+        "input_variables": [
+            "qnr",
+            "qc",
+            "qr",
+            "qv",
+            "rho",
+            "temp",
+            "pres"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qc",
+            "qr"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Rain evaporation",
+        "classifier": "xgb",
+        "regressor": "nn"
+    },
+    "d_qsgh_evap": {
+        "input_variables": [
+            "qns",
+            "qs",
+            "qng",
+            "qg",
+            "qnh",
+            "qh",
+            "qv",
+            "temp",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qns",
+            "qs",
+            "qng",
+            "qg",
+            "qnh",
+            "qh"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Evaporation of melting snow, graupel, hail",
+        "classifier": "rf",
+        "regressor": "nn"
+    },
+    "d_qc_rime_i": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "qng",
+            "qg",
+            "rho",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "qng",
+            "qg"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-1],
+        "full_name": "Riming of ice with cloud droplets",
+        "classifier": "rf",
+        "regressor": "nn"
+    },
+    "d_qc_rime_s": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "qns",
+            "qs",
+            "qng",
+            "qg",
+            "rho",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "qns",
+            "qs",
+            "qng",
+            "qg"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-1],
+        "full_name": "Riming of snow with cloud droplets",
+        "classifier": "rf",
+        "regressor": "rf"
+    },
+    "d_qc_rime_gh": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qng",
+            "qg",
+            "qnh",
+            "qh",
+            "rho",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qc",
+            "qng",
+            "qg",
+            "qnh",
+            "qh"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-1],
+        "full_name": "Riming of graupel or hail with cloud droplets",
+        "classifier": "rf",
+        "regressor": "nn"
+    },
+    "d_qr_rime_i": {
+        "input_variables": [
+            "qnr",
+            "qr",
+            "qni",
+            "qi",
+            "qng",
+            "qg",
+            "rho",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qr",
+            "qni",
+            "qi",
+            "qng",
+            "qg"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Riming of ice with raindrops",
+        "classifier": "rf",
+        "regressor": "nn"
+    },
+    "d_qr_rime_s": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qnr",
+            "qr",
+            "qni",
+            "qi",
+            "qns",
+            "qs",
+            "qng",
+            "qg",
+            "qnh",
+            "qh",
+            "qv",
+            "temp",
+            "pres",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qc",
+            "qnr",
+            "qr",
+            "qni",
+            "qi",
+            "qns",
+            "qs",
+            "qng",
+            "qg",
+            "qnh",
+            "qh"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Riming of snow with raindrops",
+        "classifier": "rf",
+        "regressor": "rf"
+    },
+    "d_qr_rime_gh": {
+        "input_variables": [
+            "qnr",
+            "qr",
+            "qng",
+            "qg",
+            "qnh",
+            "qh",
+            "rho",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qr",
+            "qng",
+            "qg",
+            "qnh",
+            "qh"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-1],
+        "full_name": "Riming of graupel or hail with raindrops",
+        "classifier": "xgb",
+        "regressor": "nn"
+    },
+    "d_qx_riming": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qnr",
+            "qr",
+            "qni",
+            "qi",
+            "qns",
+            "qs",
+            "qng",
+            "qg",
+            "qnh",
+            "qh",
+            "qv",
+            "temp",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qc",
+            "qnr",
+            "qr",
+            "qni",
+            "qi",
+            "qns",
+            "qs",
+            "qng",
+            "qg",
+            "qnh",
+            "qh"
+        ],
+        "level_bound": 22,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Total riming",
+        "classifier": "xgb",
+        "regressor": "xgb"
+    },
+    "d_qi_hom": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "qv",
+            "temp",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qni",
+            "qi",
+            "qv"
+        ],
+        "level_bound": 9,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Homogeneous ice nucleation",
+        "classifier": "rf",
+        "regressor": "rf"
+    },
+    "d_qi_hom_wind": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "qv",
+            "temp",
+            "rho",
+            "u",
+            "v",
+            "w"
+        ],
+        "variables_previous_timestep": [
+            "qni",
+            "qi",
+            "qv",
+            "u",
+            "v",
+            "w"
+        ],
+        "level_bound": 9,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Homogeneous ice nucleation"
+    },
+    "d_qi_homhet": {
+        "input_variables": [
+            "qni",
+            "qi",
+            "qv",
+            "temp",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qni",
+            "qi",
+            "qv"
+        ],
+        "level_bound": 9,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Heterogeneous ice nucleation",
+        "classifier": "xgb",
+        "regressor": "rf"
+    },
+    "d_qi_homhet_wind": {
+        "input_variables": [
+            "qni",
+            "qi",
+            "qv",
+            "temp",
+            "rho",
+            "u",
+            "v",
+            "w"
+        ],
+        "variables_previous_timestep": [
+            "qni",
+            "qi",
+            "qv",
+            "u",
+            "v",
+            "w"
+        ],
+        "level_bound": 9,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Heterogeneous ice nucleation"
+    },
+    "d_qc_melt": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Ice melting",
+        "classifier": "rf",
+        "regressor": "xgb"
+    },
+    "d_qc_melt_wind": {
+        "input_variables": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "temp",
+            "u",
+            "v",
+            "w"
+        ],
+        "variables_previous_timestep": [
+            "qnc",
+            "qc",
+            "qni",
+            "qi",
+            "u",
+            "v",
+            "w"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Ice melting"
+    },
+    "d_qr_melt": {
+        "input_variables": [
+            "qnr",
+            "qr",
+            "qnc",
+            "qc",
+            "qns",
+            "qs",
+            "qnh",
+            "qh",
+            "qng",
+            "qg",
+            "qv",
+            "rho",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qr",
+            "qnc",
+            "qc",
+            "qns",
+            "qs",
+            "qnh",
+            "qh",
+            "qng",
+            "qg"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Rain production by melting",
+        "classifier": "rf",
+        "regressor": "nn"
+    },
+    "d_qr_rf": {
+        "input_variables": [
+            "qnr",
+            "qr",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qr"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Rain freezing to snow, graupel and hail",
+        "classifier": "rf",
+        "regressor": "nn"
+    },
+    "d_qi_rf": {
+        "input_variables": [
+            "qnr",
+            "qr",
+            "qni",
+            "qi",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qr",
+            "qni",
+            "qi"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Rain freezing to ice",
+        "classifier": "rf",
+        "regressor": "xgb"
+    },
+    "d_qg_rf": {
+        "input_variables": [
+            "qnr",
+            "qr",
+            "qng",
+            "qg",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qr",
+            "qng",
+            "qg"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Rain freezing to graupel",
+        "classifier": "nn",
+        "regressor": "nn"
+    },
+    "d_qh_rf": {
+        "input_variables": [
+            "qnr",
+            "qr",
+            "qnh",
+            "qh",
+            "temp"
+        ],
+        "variables_previous_timestep": [
+            "qnr",
+            "qr",
+            "qnh",
+            "qh"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 2,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Rain freezing to hail",
+        "classifier": "xgb",
+        "regressor": "xgb"
+    },
+    "d_qi_dep": {
+        "input_variables": [
+            "qni",
+            "qi",
+            "qv",
+            "temp",
+            "pres",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qni",
+            "qi"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 3,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Vapor deposition on ice",
+        "classifier": "xgb",
+        "regressor": "nn"
+    },
+    "d_qs_dep": {
+        "input_variables": [
+            "qns",
+            "qs",
+            "qv",
+            "temp",
+            "pres",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qns",
+            "qs"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 3,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Vapor deposition on snow",
+        "classifier": "xgb",
+        "regressor": "nn"
+    },
+    "d_qg_dep": {
+        "input_variables": [
+            "qng",
+            "qg",
+            "qv",
+            "temp",
+            "pres",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qng",
+            "qg"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 3,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Vapor deposition on graupel",
+        "classifier": "rf",
+        "regressor": "nn"
+    },
+    "d_qh_dep": {
+        "input_variables": [
+            "qnh",
+            "qh",
+            "qv",
+            "temp",
+            "pres",
+            "rho"
+        ],
+        "variables_previous_timestep": [
+            "qnh",
+            "qh"
+        ],
+        "level_bound": 15,
+        "threshold": 1e-12,
+        "num_classes": 3,
+        "axis_limits": [1e-12, 1e-3],
+        "full_name": "Vapor deposition on hail",
+        "classifier": "xgb",
+        "regressor": "nn"
+    }
+}

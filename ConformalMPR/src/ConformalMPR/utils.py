@@ -1,0 +1,444 @@
+# ------------------------------ConformalMPR: utils.py------------------------------- #
+# Author: Miriam Simm                                                                 #
+# Email: miriam.simm@kit.edu                                                          #
+# Description: Utility functions for data preprocessing, evaluation, and calibration. #
+# ----------------------------------------------------------------------------------- #
+
+import argparse
+import json
+import os
+from pathlib import Path
+import random
+import numpy as np
+import pandas as pd
+from sklearn.metrics import (
+    r2_score, mean_squared_error, mean_absolute_error,
+    mean_absolute_percentage_error, root_mean_squared_error
+)
+import torch
+import xarray as xr
+from PRecover.utils import ml_prediction, transform_features
+from PRecover.utils import preprocessing as preprocessing_classification
+
+
+def get_args():  # TODO: could I also use the function from PRecover.utils here to avoid code duplication?
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", type=str)
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--input_data_regression", type=str)
+    parser.add_argument("--input_data_classification", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--model_path", type=str)
+    parser.add_argument("--results_path", type=str)
+    parser.add_argument("--config")
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--transform", type=str)
+    parser.add_argument("--scaling_method", type=str)
+    parser.add_argument("--loss_function", type=str)
+    parser.add_argument("--sample_size", type=float)
+    parser.add_argument("--dataset_split", type=float)
+    parser.add_argument("--method", type=str)
+    parser.add_argument("--date", type=str)
+    parser.add_argument("--process_rates", type=str)
+    parser.add_argument("--plotting_only", type=str)
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    return args
+
+
+def set_seed(seed=42):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def preprocessing(
+    args, variables, dataset, dates=None, num_samples=None,
+    mean=None, std=None, min_val=None, max_val=None, max_abs=None
+):
+    """ Preprocess and load ICON data.
+
+    Parameters
+    ----------
+    args: command line arguments
+    variables: list of variable names (features and target; str)
+    dataset: "training", "validation", or "test" (str)
+    dates: list of dates for the respective dataset (str)
+    num_samples: number of samples to be drawn from the dataset (int)
+    mean, std, min_val, max_val, max_abs: normalization parameters (if None, they will be computed from the data)
+
+    Returns
+    ----------
+    features: input features (numpy array)
+    labels: target labels (numpy array)
+    mean, std, min_val, max_val, max_abs: normalization parameters
+    tot_num: total number of samples in the dataset (int)
+
+    """
+
+    file_path = f"{args.results_path}/preprocessed_data"
+    if not os.path.exists(file_path):
+        os.makedirs(file_path)
+    filename = f"{file_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+
+    if not os.path.exists(filename) and all(
+        os.path.exists(f"{args.input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+        for date in dates
+    ):
+        data = pd.concat(
+            [
+                xr.open_dataset(
+                    f"{args.input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+                    ).to_dataframe().reset_index(drop=True)[variables] for date in dates
+            ]
+        ).to_numpy()
+
+        if args.process_rate in [
+            "d_qnc_sc", "d_qnr_sc_neg", "d_qi_dep_neg", "d_qs_dep_neg", "d_qg_dep_neg", "d_qh_dep_neg"
+        ]:
+            data[:, -1] = np.abs(data[:, -1])
+
+        tot_num = args.sample_size / 0.8
+        if dataset == "training":
+            num_samples = int(args.sample_size)
+        if num_samples is not None:
+            print(f"Total number of samples available: {len(data[:, -1])}. Sampling {num_samples} samples...")
+            try:
+                sampling_indices = np.random.choice(len(data[:, -1]), size=int(num_samples), replace=False)
+                data = data[sampling_indices]
+            except ValueError:
+                print(f"Not enough samples available to sample {num_samples} samples. Sampling all available samples: {len(data[:, -1])}.")
+
+        # -----Calibration data----- #
+        if dataset == "training":
+            num_samples_calibration = 1.25e6
+            if not os.path.exists(filename) and all(
+                os.path.exists(f"{args.input_data_classification}/{args.current_process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+                for date in dates
+            ):
+                data_calibration = pd.concat(
+                    [
+                        xr.open_dataset(
+                            f"{args.input_data_classification}/{args.current_process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+                            ).to_dataframe().reset_index(drop=True)[variables] for date in dates
+                    ]
+                    ).to_numpy()
+
+                _, _, mean_cal, std_cal, min_cal, max_cal, max_abs_cal = preprocessing_classification(
+                    args,
+                    variables=variables,
+                    dataset="training",
+                )
+                data_calibration[:, :-1] = transform_features(
+                    args, mean_cal, std_cal, min_cal, max_cal, max_abs_cal, data_calibration[:, :-1], direction="apply"
+                )
+                if args.process_rate in [
+                    "d_qnc_sc", "d_qnr_sc_neg", "d_qi_dep_neg", "d_qs_dep_neg", "d_qg_dep_neg", "d_qh_dep_neg"
+                ]:
+                    data_calibration[:, -1] = np.abs(data_calibration[:, -1])
+                print(f"Total number of calibration samples available: {len(data_calibration[:, -1])}. Sampling {int(10*num_samples_calibration)} samples...")
+                try:
+                    sampling_indices = np.random.choice(
+                        len(data_calibration[:, -1]), size=int(10*num_samples_calibration), replace=False
+                    )
+                    data_calibration = data_calibration[sampling_indices]
+                except ValueError:
+                    print(f"Not enough samples available to sample {num_samples} calibration samples. Sampling all available samples: {len(data_calibration[:, -1])}.")
+
+                # Predict with classification model
+                config_path = Path(args.config).resolve()
+                with open(f"{config_path}/config.json", "r") as f:
+                    params = json.load(f)
+                classifier = params[args.current_process_rate]["classifier"]
+                predicted_values = ml_prediction(
+                    args, data_calibration[:, :-1], model_task="classification", model_type=classifier
+                )
+                data_calibration = pd.DataFrame(
+                    data_calibration, columns=[f"{var}" for var in variables[:-1]] + ["target"]
+                )
+                data_calibration["predicted_target"] = predicted_values
+                print(data_calibration.head())
+
+                if args.process_rate in [
+                    "d_qnr_sc_neg", "d_qi_dep_neg", "d_qs_dep_neg", "d_qg_dep_neg", "d_qh_dep_neg"
+                ]:
+                    data_calibration = data_calibration[data_calibration["predicted_target"] == 0]
+                elif args.process_rate in [
+                    "d_qnr_sc_pos", "d_qi_dep_pos", "d_qs_dep_pos", "d_qg_dep_pos", "d_qh_dep_pos"
+                ]:
+                    data_calibration = data_calibration[data_calibration["predicted_target"] == 2]
+                else:
+                    data_calibration = data_calibration[data_calibration["predicted_target"] == 1]
+                data_calibration = data_calibration.drop(columns=["predicted_target"]).to_numpy()
+                try:
+                    sampling_indices = np.random.choice(
+                        len(data_calibration[:, -1]), size=int(num_samples_calibration), replace=False
+                    )
+                    data_calibration = data_calibration[sampling_indices]
+                except ValueError:
+                    print(f"Not enough samples available to sample {num_samples_calibration} calibration samples. Sampling all available samples: {len(data_calibration[:, -1])}.")
+                data_calibration[:, :-1] = transform_features(
+                    args, mean_cal, std_cal, min_cal, max_cal, max_abs_cal, data_calibration[:, :-1],
+                    direction="apply_inverse"
+                )
+        if mean is None or std is None or min_val is None or max_val is None or max_abs is None:
+            mean = np.mean(data[:, :-1], axis=0)
+            std = np.std(data[:, :-1], axis=0)
+            min_val = np.min(data[:, :-1], axis=0)
+            max_val = np.max(data[:, :-1], axis=0)
+            max_abs = np.abs(np.max(data[:, :-1], axis=0))
+        data[:, :-1] = transform_features(
+            args, mean, std, min_val, max_val, max_abs, data[:, :-1], direction="apply"
+        )
+        if args.transform == "log":
+            data[:, -1] = np.log(data[:, -1])
+
+        if dataset == "training":
+            data_calibration[:, :-1] = transform_features(
+                args, mean, std, min_val, max_val, max_abs, data_calibration[:, :-1], direction="apply"
+            )
+            data_calibration[:, -1] = np.log(data_calibration[:, -1])
+            save_calibration_data = {
+                "features": data_calibration[:, :-1],
+                "labels": data_calibration[:, -1],
+            }
+            np.savez(f"{filename.replace('_training.npz', '_calibration.npz')}", **save_calibration_data)
+
+        save_data = {
+            "features": data[:, :-1],
+            "labels": data[:, -1],
+        }
+        for key, value in [
+                ("mean", mean),
+                ("std", std),
+                ("min_val", min_val),
+                ("max_val", max_val),
+                ("max_abs", max_abs),
+        ]:
+            if value is not None:
+                save_data[key] = value
+        np.savez(filename, **save_data)
+        features = data[:, :-1]
+        labels = data[:, -1]
+    elif os.path.exists(filename) and all(
+        os.path.exists(
+            f"{args.input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+            ) for date in dates
+    ):
+        data = np.load(filename)
+        features = data["features"]
+        labels = data["labels"]
+        mean = data["mean"] if "mean" in data.files else None
+        std = data["std"] if "std" in data.files else None
+        min_val = data["min_val"] if "min_val" in data.files else None
+        max_val = data["max_val"] if "max_val" in data.files else None
+        max_abs = data["max_abs"] if "max_abs" in data.files else None
+        data.close()
+        tot_num = len(labels) / 0.8
+    else:
+        raise FileNotFoundError("Data files not found.")
+    return features, labels, mean, std, min_val, max_val, max_abs, tot_num
+
+
+def compute_scores(y, y_pred):
+    """ Compute R² score and RMSE.
+
+    Parameters
+    ----------
+    y: true target values (numpy array)
+    y_pred: predicted target values (numpy array)
+
+    Returns
+    ----------
+    r2: R² score
+    rmse: Root mean squared error
+
+    """
+
+    r2 = r2_score(y, y_pred)
+    rmse = root_mean_squared_error(y, y_pred)
+    print(f"R²: {r2:.3f}")
+    print(f"RMSE: {rmse:.6f}")
+    return r2, rmse
+
+
+def compute_training_scores(y, y_pred):
+    """ Compute scores for regression training.
+
+    Parameters
+    ----------
+    y: true target values (numpy array)
+    y_pred: predicted target values (numpy array)
+
+    """
+    mse = mean_squared_error(y, y_pred)
+    rmse = root_mean_squared_error(y, y_pred)
+    mae = mean_absolute_error(y, y_pred)
+    mape = mean_absolute_percentage_error(y, y_pred)
+    r2 = r2_score(y, y_pred)
+    print(f" MSE {mse:.3e} \n RMSE {rmse:.3e} \n MAE {mae:.3e} \n MAPE {mape:.3e} \n R² {r2:.5f} \n")
+
+
+def compute_median_scores(y, lower, upper):
+    """ Compute the R² score for CQR predictions with the median of the prediction intervals.
+
+    Parameters
+    ----------
+    y: true target values (numpy array)
+    lower: lower bounds of prediction intervals (numpy array)
+    upper: upper bounds of prediction intervals (numpy array)
+
+    """
+
+    median = np.median(np.array([lower, upper]), axis=0)
+    median_r2 = r2_score(y, median)
+    median_rmse = root_mean_squared_error(y, median)
+    print(f"R² of prediction intervals (median): {median_r2:.3f}")
+    print(f"RMSE of prediction intervals (median): {median_rmse:.15f}")
+
+
+def compute_PICP_NMPIW(y, lower, upper, train=False, return_values=False):
+    """ Compute the PICP and NMPIW.
+
+    Parameters
+    ----------
+    y: true target values (numpy array)
+    lower: lower bounds of prediction intervals (numpy array)
+    upper: upper bounds of prediction intervals (numpy array)
+
+    Returns
+    ----------
+    PICP: average prediction interval coverage probability
+    MPIW: mean prediction interval width
+
+    """
+
+    PICP = np.sum((y >= lower) & (y <= upper)) / len(y) * 100
+    MPIW = np.mean(abs(upper - lower))
+    NMPIW = np.mean(abs(upper - lower)) / (np.max(y) - np.min(y))
+    if not train:
+        print(f"Coverage (PICP): {PICP:.3f}%")
+        print(f"Normalized mean prediction interval width (NMPIW): {NMPIW:.15f}")
+        if return_values:
+            return PICP, NMPIW
+    else:
+        return PICP, MPIW
+
+
+def calibrate_cqr(lower, upper, y, alpha=0.1):
+    """ Compute calibration for CQR.
+
+    Parameters
+    ----------
+    lower: lower bounds of prediction intervals (numpy array)
+    upper: upper bounds of prediction intervals (numpy array)
+    y: true target values (numpy array)
+    alpha: miscoverage level (float)
+
+    Returns
+    ----------
+    q_hat: calibration quantile (float)
+
+    """
+
+    conf_score = np.maximum(
+        y - upper,
+        lower - y
+    )
+    return np.nanquantile(conf_score, np.ceil((len(conf_score)+1)*(1-alpha))/len(conf_score), method="higher")
+
+
+def calibrate_scp(y_true, y_pred, alpha=0.1):
+    """ Compute calibration for SCP.
+
+    Parameters
+    ----------
+    y_true: true target values (numpy array)
+    y_pred: predicted target values (numpy array)
+    alpha: miscoverage level (float)
+
+    Returns
+    ----------
+    q_hat: calibration quantile (float)
+
+    """
+
+    conf_score = np.abs(y_true - y_pred)
+    return np.nanquantile(conf_score, np.ceil((len(conf_score)+1)*(1-alpha))/len(conf_score), method="higher")
+
+
+def prediction_intervals_scp(preds, q_hat, rounded=False):
+    """ Compute calibrated prediction intervals for SCP.
+
+    Parameters
+    ----------
+    preds: predicted target values (numpy array)
+    q_hat: calibration quantile (float)
+    rounded: flag for rounding to order-of-magnitude bounds (bool)
+
+    Returns
+    ----------
+    lower: calibrated lower bounds of prediction intervals (numpy array)
+    upper: calibrated upper bounds of prediction intervals (numpy array)
+
+    """
+
+    lower = np.zeros(len(preds))
+    for i in range(len(preds)):
+        if preds[i] - q_hat < 0:
+            lower[i] = 0.0
+        else:
+            lower[i] = preds[i] - q_hat
+    upper = preds + q_hat
+    if rounded:
+        lp = np.log10(lower)
+        up = np.log10(upper)
+        lower = 10**np.floor(lp)
+        upper = 10**np.ceil(up)
+    return lower, upper
+
+
+def prediction_intervals_cqr(predicted_lower_quantile, predicted_upper_quantile, q_hat, rounded=False):
+    """ Compute calibrated prediction intervals.
+
+    Parameters
+    ----------
+    predicted_lower_quantile: predicted lower quantiles (numpy array)
+    predicted_upper_quantile: predicted upper quantiles (numpy array)
+    q_hat: calibration quantile (float)
+    rounded: flag for rounding to order-of-magnitude bounds (bool)
+
+    Returns
+    ----------
+    lower: calibrated lower bounds of prediction intervals (numpy array)
+    upper: calibrated upper bounds of prediction intervals (numpy array)
+
+    """
+
+    if min(predicted_lower_quantile) - q_hat < 0:
+        lower = np.zeros(len(predicted_lower_quantile))
+        for i in range(len(predicted_lower_quantile)):
+            if predicted_lower_quantile[i] - q_hat < 0:
+                lower[i] = 0.0
+            else:
+                lower[i] = predicted_lower_quantile[i] - q_hat
+    else:
+        lower = predicted_lower_quantile - q_hat
+    if min(predicted_upper_quantile) + q_hat < 0:  # in case of negative q_hat
+        upper = np.zeros(len(predicted_upper_quantile))
+        for i in range(len(predicted_upper_quantile)):
+            if predicted_upper_quantile[i] + q_hat < 0:
+                upper[i] = 0.0
+            else:
+                upper[i] = predicted_upper_quantile[i] + q_hat
+    else:
+        upper = predicted_upper_quantile + q_hat
+    if rounded:
+        lp = np.log10(lower)
+        up = np.log10(upper)
+        lower = 10**np.floor(lp)
+        upper = 10**np.ceil(up)
+    return lower, upper

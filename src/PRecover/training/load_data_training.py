@@ -1,27 +1,31 @@
+# -------------------------------PRecover: load_data_training.py-------------------------------- #
+# Author: Miriam Simm                                                                            #
+# Email: miriam.simm@kit.edu                                                                     #
+# Description: : MPI/Dask-parallel data preparation for training and evaluation                  #
+# Reads ICON NetCDF output → filters grid points → writes one .nc file per process rate and date #
+# ---------------------------------------------------------------------------------------------- #
 
-# PEP8
-# Standard library imports
 import json
 import os
-from os.path import join
 from pathlib import Path
 import sys
 import time
-# Related third party imports
 import dask
 from dask.distributed import Client
 from dask_mpi import initialize
 from mpi4py import MPI
 import numpy as np
 import xarray as xr
-# Local application/library specific imports
 from PRecover.utils import get_args, set_seed
 
 comm = MPI.COMM_WORLD
 rank = comm.Get_rank()
 
 
-def _preprocess(x, height_bounds, selected_variables):
+def preprocess(x, height_bounds, selected_variables):
+    """ Select variables and height levels, used in xr.open_mfdataset().
+    """
+
     if height_bounds is not None:
         return x.sel(height=slice(*height_bounds))[selected_variables]
     else:
@@ -32,9 +36,13 @@ def main():
     args = get_args()
     set_seed(args.seed)
 
-    if args.process_rate.endswith("_pos") or args.process_rate.endswith("_neg") \
-        or args.process_rate.endswith("_wind") or args.process_rate.endswith("_avg") \
-            or args.process_rate.endswith("_thr"):
+    if (
+        args.process_rate.endswith("_pos")
+        or args.process_rate.endswith("_neg")
+        or args.process_rate.endswith("_wind")
+        or args.process_rate.endswith("_avg")
+        or args.process_rate.endswith("_thr")
+    ):
         args.current_process_rate = args.process_rate.rsplit("_", 1)[0]
     else:
         args.current_process_rate = args.process_rate
@@ -46,63 +54,70 @@ def main():
         params = params[args.process_rate]
     else:
         params = params[args.current_process_rate]
+
     if args.integration_mode == "acc":
-        variables = params["input_variables"]
-        + [f"{var}_prev" for var in params["variables_previous_timestep"]]
-        + [args.current_process_rate]
+        variables = (
+            params["input_variables"]
+            + [f"{var}_prev" for var in params["variables_previous_timestep"]]
+            + [args.current_process_rate]
+        )
     elif args.integration_mode == "inst":
         variables = params["input_variables"] + [args.current_process_rate]
 
     level_bound = params.get("level_bound", 0)
     if args.domain == "mosaic":
-        if level_bound == 15 or level_bound == 9:
-            level_bound -= 3
-        else:
-            level_bound = 21
+        level_bound = (level_bound - 3) if level_bound in (15, 9) else 21
     dom = "DOM02" if args.domain == "icepop" else "DOM01"
-
     height_bounds = (level_bound, None) if level_bound != 0 else None
+
     data_X = xr.open_mfdataset(
-        join(
-            args.data_path + '/icon_run_' + args.date + '_' + args.integration_mode + '_' + args.timestep + '/'
-            + 'NWP_LAM_' + dom + '_' + args.date + '*Z.nc'
+        (
+            f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+            f"NWP_LAM_{dom}_{args.date}*Z.nc"
         ),
         combine='by_coords',
-        preprocess=lambda x: _preprocess(
+        preprocess=lambda x: preprocess(
             x, height_bounds=height_bounds, selected_variables=params["input_variables"]
         ),
         data_vars='minimal',
-        coords='minimal',  # https://docs.xarray.dev/en/stable/user-guide/io.html#reading-multi-file-datasets
+        coords='minimal',
         compat='override',
         chunks='auto',
         parallel=True
     )
     data_y = xr.open_mfdataset(
-        join(
-            args.data_path + '/icon_run_' + args.date + '_' + args.integration_mode + '_' + args.timestep + '/'
-            + 'NWP_LAM_' + dom + '_' + args.date + '*_rates.nc'
+        (
+            f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+            f"NWP_LAM_{dom}_{args.date}*_rates.nc"
         ),
         combine='by_coords',
-        preprocess=lambda x: _preprocess(
+        preprocess=lambda x: preprocess(
             x, height_bounds=height_bounds, selected_variables=args.current_process_rate
         ),
         data_vars='minimal',
-        coords='minimal',  # https://docs.xarray.dev/en/stable/user-guide/io.html#reading-multi-file-datasets
+        coords='minimal',
         compat='override',
         chunks='auto',
         parallel=True
     )
+
+    # Special case: include wind fields
     if args.process_rate.endswith("_wind"):
         data_X = data_X.sel(height_2=slice(level_bound, 66))
         data_X["w"] = data_X["w"].shift(height_2=-1)
         data_X = data_X.assign(w=data_X["w"].rename({"height_2": "height"}))
         data_X = data_X.drop_dims("height_2")
+
+    # Include previous timestep variables for accumulated process rates
     if args.integration_mode == "acc":
         for var_previous_timestep in params["variables_previous_timestep"]:
             data_X[f"{var_previous_timestep}_prev"] = data_X[var_previous_timestep].shift(time=1)
+
+    # Special case: convert accumulated process rates to average rates
     if args.process_rate.endswith("_avg"):
         data_y[args.current_process_rate] = data_y[args.current_process_rate] \
             / np.float32(data_X["time"].diff("time").mean().values/np.timedelta64(1, 's'))
+
     dataset = xr.merge([data_X, data_y])
     data_X.close()
     data_y.close()
@@ -111,22 +126,27 @@ def main():
         dataset = dataset.isel(time=slice(1, None))
     print(f"Dataset, {args.date}: \n{dataset}")
 
+    # Apply time-bounds filter (all dates except dates of case studies)
     if args.date not in ("20180307", "20200903"):
-        config_bounds_path = Path(args.config).parent / "config_bounds.json"
+        config_bounds_path = Path(args.config).parent / "config_bounds.json"  # TODO: is this correct?
         with open(config_bounds_path, "r") as f:
             config_bounds = json.load(f)
-        time_bounds = config_bounds[args.date]
-        time_bounds = [tuple(bounds) for bounds in time_bounds]
-        time_bounds = [dataset.sel(time=slice(*time_bounds)) for time_bounds in time_bounds]
-        dataset = xr.concat(time_bounds, dim="time")
+        time_bounds_list = config_bounds[args.date]
+        time_bounds_list = [tuple(bounds) for bounds in time_bounds_list]
+        time_bounds_list = [dataset.sel(time=slice(*time_bounds)) for time_bounds in time_bounds_list]
+        dataset = xr.concat(time_bounds_list, dim="time")
+
     dataset = dataset.chunk({"time": "auto", "height": -1, "ncells": -1}).unify_chunks()
     dataset = dataset.to_dask_dataframe(dim_order=["time", "ncells", "height"])
     dataset = dataset[[f'{variable}' for variable in variables]]
 
     threshold = params["threshold"]
+    # Special case: Adjusted threshold
     if args.process_rate.endswith("_thr"):
-        threshold = threshold*(np.float32(data_X["time"].diff("time").mean().values/np.timedelta64(1, 's'))/20.0)
-        print(f"Using threshold for process rate {args.current_process_rate}: {threshold}")
+        threshold = threshold * (
+            np.float32(data_X["time"].diff("time").mean().values / np.timedelta64(1, "s"))
+            / 20.0
+        )
 
     if args.model_task == "regression":
         if args.process_rate in [
@@ -142,28 +162,19 @@ def main():
 
     data_dict = {}
     qx = [var for var in ["qc", "qr", "qi", "qs", "qg", "qh"] if var in variables]
-    qx_prev = [var for var in ["qc_prev", "qr_prev", "qi_prev", "qs_prev", "qg_prev", "qh_prev"] if var in variables]
-    all_values_where_pr_gt_thr = 0.0
-    all_values_where_pr_gt_thr_and_qxandqxprev_lt_thr = 0.0
-    len_subset = 0.0
+    qx_prev = [
+        var
+        for var in ["qc_prev", "qr_prev", "qi_prev", "qs_prev", "qg_prev", "qh_prev"]
+        if var in variables
+    ]
 
     if args.timestep != "30min" and args.timestep != "60min":
         dataset = dataset.repartition(npartitions=dataset.npartitions//10)
     num_partitions = dataset.npartitions  # sometimes the repartioning is not exact
-    print(f"Number of partitions: {num_partitions}")
+
     for partition_index in range(num_partitions):
         subset = dataset.partitions[partition_index:partition_index + 1]
         subset = subset.compute()
-        if args.model_task == "classification":
-            all_values_where_pr_gt_thr += len(subset[np.abs(subset[args.current_process_rate]) > threshold])
-            all_values_where_pr_gt_thr_and_qxandqxprev_lt_thr += len(
-                subset[
-                    (np.abs(subset[args.current_process_rate]) > threshold)
-                    & (np.sum(np.abs(subset[[f"{var}" for var in qx]]), axis=1) <= 1e-12)
-                    & (np.sum(np.abs(subset[[f"{var}" for var in qx_prev]]), axis=1) <= 1e-12)
-                ]
-            )
-            len_subset += len(subset)
         subset = subset[
             (np.sum(np.abs(subset[[f"{var}" for var in qx]]), axis=1) > 1e-12)
             | (np.sum(np.abs(subset[[f"{var}" for var in qx_prev]]), axis=1) > 1e-12)
@@ -177,27 +188,13 @@ def main():
         engine="netcdf4"
     )
 
-    # TODO: deal with this later: Path to output folder
-    # if args.model_task == "classification" and args.date not in ("20180307", "20200903"):
-    #     if not os.path.exists(f"{args.results_dir}/check_inputs"):
-    #         os.makedirs(f"{args.results_dir}/check_inputs")
-    #     with open(f"{args.results_dir}/check_inputs/{args.process_rate}_gt_thr_{args.integration_mode}.txt", "a") as f:
-    #         f.write(f"{args.date}: {all_values_where_pr_gt_thr}\n")
-    #     with open(f"{args.results_dir}/check_inputs/{args.process_rate}_len_subset_{args.integration_mode}.txt", "a") as f:
-    #         f.write(f"{args.date}: {len_subset} \n")
-    #     with open(f"{args.results_dir}/check_inputs/{args.process_rate}_discarded_values_{args.integration_mode}.txt", "a") as f:
-    #         f.write(f"{args.date}: {all_values_where_pr_gt_thr_and_qxandqxprev_lt_thr}\n")
-    #     with open(f"{args.results_dir}/check_inputs/{args.process_rate}_percentage_of_dv_{args.integration_mode}.txt", "a") as f:
-    #         f.write(f"{args.date}: {(all_values_where_pr_gt_thr_and_qxandqxprev_lt_thr/all_values_where_pr_gt_thr)*100:.5f}% \n")
     print(
-        f"Dataset: {args.output_path}/{args.process_rate}_{args.date}_{args.integration_mode}_{args.timestep}.nc"
+        f"Saved dataset: {args.output_path}/{args.process_rate}_{args.date}_{args.integration_mode}_{args.timestep}.nc"
     )
 
 
 if __name__ == "__main__":
-    # ================================================================================
-    # Initialize Dask
-    # ================================================================================
+    # ----------Initialize dask---------- #
     print(f"MPI rank {rank} process started.")
     tmpdir = os.getenv("TMPDIR")
     dask.config.set({"array.slicing.split_large_chunks": False})

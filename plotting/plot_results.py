@@ -1,56 +1,88 @@
-# PEP8
-# Standard library imports
+# ----------------------------PRecover: plot_results.py---------------------------- #
+# Author: Miriam Simm                                                               #
+# Email: miriam.simm@kit.edu                                                        #
+# Description: Generates all result figures:                                        #
+# - Bar charts (Fig. 5 and 6): bar_plots()                                          #
+# - Bar charts combined-evaluation (Fig. 9 and 12): bar_plots_combined_evaluation() #
+# - Time-step comparison line plots (Fig. 7 and 8): plot_timesteps()                #
+# - Histograms (true vs predicted)                                      #
+# - Feature importance bar charts                                       #
+#   - bar_plots()                  Fig. 5, Fig. 6  — per-model, per-process-rate bars  # TODO: remove all this
+#   - bar_plots_combined_evaluation()  Fig. 9, Fig.12 — combined eval R² bars
+#   - bar_plots_evaluation()       Fig. —    — combined eval R²/R²_log + PICP bars
+#   - bar_plots_appendix()         Appendix  — wind/avg/thr/scaling comparisons
+#   - plot_timesteps()             Fig. 7, Fig. 8  — metric vs. output time step
+#   - plot_time_steps_nmpiw()      Appendix  — NMPIW vs. output time step
+#   - feature_importances()        Fig. A3   — RF feature importances
+#   - plot_histograms()            Fig. 10,11 — true vs. predicted histograms
+#
+# --------------------------------------------------------------------- #
+# Usage:
+#   python plotting/plot_results.py \
+#       --data_path <output_workspace> \
+#       --output_path <path-for-output-figures> \
+#       --config configs/config.json
+# =============================================================================
+
+# TODO: Runscript implementieren
+
 import argparse
 import json
 import os
 from pathlib import Path
-# Related third party imports
 from cmcrameri import cm
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import matplotlib.patches as mpatches
 import numpy as np
 import pandas as pd
-
-plt.rcParams['ytick.major.pad'] = 10
-plt.rcParams['xtick.major.pad'] = 10
-plt.rc('text', usetex=True)
-plt.rcParams.update({
-    "text.usetex": True,
-    "text.latex.preamble": r"\usepackage{amsmath}\usepackage{amssymb}",
-    "font.family": "sans-serif",
-    "font.size": 15,
-    "hatch.linewidth": 0.1
-})
-fig_width = 1.5*12/2.54
-fig_height = 1.5*fig_width*2/(1+np.sqrt(5))
+plt.rcParams["ytick.major.pad"] = 10
+plt.rcParams["xtick.major.pad"] = 10
+plt.rcParams.update(
+    {
+        "text.usetex": True,
+        "text.latex.preamble": r"\usepackage{amsmath}\usepackage{amssymb}",
+        "font.family": "sans-serif",
+        "font.size": 16,
+        "hatch.linewidth": 0.1,
+    }
+)
+fig_width = 1.5 * 12 / 2.54
+fig_height = 1.5 * fig_width * 2 / (1 + np.sqrt(5))
 colors_cmap = cm.batlow(np.linspace(0, 1, 20))
 
 
 def make_rgb_transparent(rgb, bg_rgb, alpha):
-    return [alpha * c1 + (1 - alpha) * c2
-            for (c1, c2) in zip(rgb, bg_rgb)]
+    return [alpha * c1 + (1 - alpha) * c2 for (c1, c2) in zip(rgb, bg_rgb)]
 
 
-process_rate_names = {
-    "QR_AC": "Autoconversion",
+# ---------------Process rate names--------------- #
+PROCESS_RATE_NAMES = {
+    "QR_AC":  "Autoconversion",
     "QR_ACC": "Accretion",
     "QNC_SC": "Cloud droplet self-collection",
-    "QNC_SC_POS": "Cloud droplet self-collection (pos. values)",
-    "QNC_SC_NEG": "Cloud droplet self-collection (neg. values)",
+    "QNC_SC_POS": "Cloud droplet self-collection (pos.)",
+    "QNC_SC_NEG": "Cloud droplet self-collection (neg.)",
     "QNR_SC": "Raindrop self-collection",
-    "QNR_SC_POS": "Raindrop self-collection (pos. values)",
-    "QNR_SC_NEG": "Raindrop self-collection (neg. values)",
+    "QNR_SC_POS": "Raindrop self-collection (pos.)",
+    "QNR_SC_NEG": "Raindrop self-collection (neg.)",
     "QR_EVAP": "Rain evaporation",
+    "QR_EVAP_AVG": "Rain evap. (averaged)",
+    "QR_EVAP_THR": "Rain evap. (adaptive thresh.)",
     "QSGH_EVAP": "Evaporation of melting snow, graupel, hail",
     "QI_HOM": "Homogeneous ice nucleation",
-    "QI_HOMHET": "Heterogenous ice nucleation",
+    "QI_HOMHET": "Heterogeneous ice nucleation",
+    "QI_HOMHET_SCP": "Heterogeneous ice nucleation (SCP)",
     "QC_MELT": "Ice melting to cloud droplets",
-    "QI_HOM_WIND": "Homogeneous ice nucleation (wind)",
-    "QI_HOMHET_WIND": "Heterogenous ice nucleation (wind)",
-    "QC_MELT_WIND": "Ice melting to cloud droplets (wind)",
+    "QI_HOM_WIND": r"Homogeneous ice nucleation (with $u,v,w$)",
+    "QI_HOMHET_WIND": r"Heterogeneous ice nucleation (with $u,v,w$)",
+    "QC_MELT_WIND": r"Ice melting to cloud droplets (with $u,v,w$)",
     "QR_MELT": "Rain production by melting",
     "QR_RF": "Rain freezing to snow, graupel and hail",
+    "QR_AC_AVG": "Autoconversion (averaged)",
+    "QR_AC_THR": "Autoconversion (adaptive thresh.)",
+    "QR_ACC_AVG": "Accretion (averaged)",
+    "QR_ACC_THR": "Accretion (adaptive thresh.)",
     "QI_RF": "Rain freezing to ice",
     "QG_RF": "Rain freezing to graupel",
     "QH_RF": "Rain freezing to hail",
@@ -62,63 +94,58 @@ process_rate_names = {
     "QC_RIME_GH": "Riming of graupel or hail with cloud droplets",
     "QR_RIME_GH": "Riming of graupel or hail with raindrops",
     "QI_DEP": "Vapor deposition on ice",
-    "QI_DEP_POS": "Vapor deposition on ice (pos. values)",
-    "QI_DEP_NEG": "Vapor deposition on ice (neg. values)",
+    "QI_DEP_POS": "Vapor deposition on ice (pos.)",
+    "QI_DEP_NEG": "Vapor deposition on ice (neg.)",
     "QS_DEP": "Vapor deposition on snow",
-    "QS_DEP_POS": "Vapor deposition on snow (pos. values)",
-    "QS_DEP_NEG": "Vapor deposition on snow (neg. values)",
+    "QS_DEP_POS": "Vapor deposition on snow (pos.)",
+    "QS_DEP_NEG": "Vapor deposition on snow (neg.)",
     "QG_DEP": "Vapor deposition on graupel",
-    "QG_DEP_POS": "Vapor deposition on graupel (pos. values)",
-    "QG_DEP_NEG": "Vapor deposition on graupel (neg. values)",
+    "QG_DEP_POS": "Vapor deposition on graupel (pos.)",
+    "QG_DEP_NEG": "Vapor deposition on graupel (neg.)",
     "QH_DEP": "Vapor deposition on hail",
-    "QH_DEP_POS": "Vapor deposition on hail (pos. values)",
-    "QH_DEP_NEG": "Vapor deposition on hail (neg. values)"
+    "QH_DEP_POS": "Vapor deposition on hail (pos.)",
+    "QH_DEP_NEG": "Vapor deposition on hail (neg.)",
 }
 
-process_rates_namebreak = {
-    "QR_AC": "QR_AC",  # "Autoconversion",
-    "QR_ACC": "QR_ACC",  # "Accretion",
-    "QNC_SC": "QNC_SC",  # "Cloud selfcoll.",
-    "QNR_SC": "QNR_SC",
-    "QNR_SC_POS": "QNR_SC\n_POS",
-    "QNR_SC_NEG": "QNR_SC\n_NEG",
-    "QR_EVAP": "QR_EVAP",  # "Rain evap.",
-    "QI_HOMHET": "QI_HET",  # "Het. ice nuc.",
-    "QR_RF": "QR_RF",  # "Rain fr.",
-    "QR_MELT": "QR_MELT",  # "Rain melt.",
-    "QX_RIMING": "QX_RIMING",  # "Tot. riming",
-    "QI_DEP": "QI_DEP",  # "Ice dep.",
-    "QI_DEP_POS": "QI_DEP\n(POS)",
-    "QI_DEP_NEG": "QI_DEP\n(NEG)",
-    "QSGH_EVAP": "QSGH\n_EVAP",
-    "QI_HOM": "QI_HOM",
-    "QC_MELT": "QC_MELT",
-    "QI_RF": "QI_RF",
-    "QG_RF": "QG_RF",
-    "QH_RF": "QH_RF",
-    "QC_RIME_I": "QC\n_RIME_I",
-    "QR_RIME_I": "QR\n_RIME_I",
-    "QC_RIME_S": "QC\n_RIME_S",
-    "QR_RIME_S": "QR\n_RIME_S",
-    "QC_RIME_GH": "QC\n_RIME_GH",
-    "QR_RIME_GH": "QR\n_RIME_GH",
-    "QS_DEP": "QS_DEP",
-    "QS_DEP_POS": "QS_DEP\n(POS)",
-    "QS_DEP_NEG": "QS_DEP\n(NEG)",
-    "QG_DEP": "QG_DEP",
-    "QG_DEP_POS": "QG_DEP\n(POS)",
-    "QG_DEP_NEG": "QG_DEP\n(NEG)",
-    "QH_DEP": "QH_DEP",
-    "QH_DEP_POS": "QH_DEP\n(POS)",
-    "QH_DEP_NEG": "QH_DEP\n(NEG)",
+PROCESS_RATES_NAMEBREAK = {
+    "QR_AC": "QR_AC", "QR_ACC": "QR_ACC", "QNC_SC": "QNC_SC", "QNR_SC": "QNR_SC", "QNR_SC_POS": "QNR_SC\n_POS",
+    "QNR_SC_NEG": "QNR_SC\n_NEG", "QR_EVAP": "QR_EVAP", "QI_HOMHET": "QI_HET", "QI_HOMHET_SCP": "QI_HET\n(SCP)",
+    "QR_RF": "QR_RF", "QR_MELT": "QR_MELT", "QX_RIMING": "QX_RIMING", "QI_DEP": "QI_DEP",
+    "QI_DEP_POS": "QI_DEP\n(POS)", "QI_DEP_NEG": "QI_DEP\n(NEG)", "QSGH_EVAP": "QSGH\n_EVAP", "QI_HOM": "QI_HOM",
+    "QC_MELT": "QC_MELT", "QI_RF": "QI_RF", "QG_RF": "QG_RF", "QH_RF": "QH_RF", "QC_RIME_I": "QC\n_RIME_I",
+    "QR_RIME_I": "QR\n_RIME_I", "QC_RIME_S": "QC\n_RIME_S", "QR_RIME_S": "QR\n_RIME_S",
+    "QC_RIME_GH": "QC\n_RIME_GH", "QR_RIME_GH": "QR\n_RIME_GH", "QS_DEP": "QS_DEP", "QS_DEP_POS": "QS_DEP\n(POS)",
+    "QS_DEP_NEG": "QS_DEP\n(NEG)", "QG_DEP": "QG_DEP", "QG_DEP_POS": "QG_DEP\n(POS)", "QG_DEP_NEG": "QG_DEP\n(NEG)",
+    "QH_DEP": "QH_DEP", "QH_DEP_POS": "QH_DEP\n(POS)", "QH_DEP_NEG": "QH_DEP\n(NEG)",
+    # Appendix comparison variants
+    "QI_HOM_WIND":    r"QI\_HOM, with $u,v,w$",
+    "QI_HOMHET_WIND": r"QI\_HET, with $u,v,w$",
+    "QC_MELT_WIND":   r"QC\_MELT, with $u,v,w$",
+    "QR_AC_AVG": "QR\\_AC\n(avg.)", "QR_AC_THR": "QR\\_AC\n(thr.)",
+    "QR_ACC_AVG": "QR\\_ACC\n(avg.)", "QR_ACC_THR": "QR\\_ACC\n(thr.)",
+    "QR_EVAP_AVG": "QR\\_EVAP\n(avg.)", "QR_EVAP_THR": "QR\\_EVAP\n(thr.)",
 }
 
-time_step_names = {
-    "inst_10min": "Instantaneous process rates, 10 min output time step",
-    "acc_1min": "Accumulated process rates, 1 min output time step",
-    "acc_10min": "Accumulated process rates, 10 min output time step",
-    "acc_30min": "Accumulated process rates, 30 min output time step",
+TIME_STEP_NAMES = {
+    "inst_10min": "Inst., 10 min",
+    "acc_1min":   "Acc., 1 min",
+    "acc_10min":  "Acc., 10 min",
+    "acc_30min":  "Acc., 30 min",
 }
+
+
+# ---------------Process rate group definitions--------------- #
+SELECTED_CLASS = [
+    "QR_AC", "QR_ACC", "QNC_SC", "QNR_SC", "QR_EVAP", "QI_HOMHET", "QR_RF", "QR_MELT", "QX_RIMING", "QI_DEP",
+]
+SELECTED_REG = [
+    "QR_AC", "QR_ACC", "QNC_SC", "QNR_SC_POS", "QNR_SC_NEG", "QR_EVAP", "QI_HOMHET", "QR_RF", "QR_MELT", "QX_RIMING",
+    "QI_DEP_POS", "QI_DEP_NEG",
+]
+REMAINING = [
+    "QSGH_EVAP", "QI_HOM", "QC_MELT", "QI_RF", "QG_RF", "QH_RF", "QS_DEP", "QG_DEP", "QH_DEP", "QC_RIME_I", "QC_RIME_S",
+    "QC_RIME_GH", "QR_RIME_I", "QR_RIME_S", "QR_RIME_GH",
+]
 
 
 def bar_plots_combined_evaluation(args, plot_type):  # Fig. 9, Fig.12: Combined evaluation
@@ -703,7 +730,7 @@ def plot_histograms(args, integration_mode, time_step, plot_type):
         ax[i].set_xticks(ax[i].get_xticks()[::3], xtick_labels[::3], fontsize=8)
         ax[i].minorticks_on()
         ax[i].grid(alpha=0.25)
-        ax[i].set_title(f"{process_rate_names[process_rate]}")
+        ax[i].set_title(f"{process_rate_names[process_rate.replace('d_', '').upper()]}")
         ax[i].set_ylabel("Counts") if i % cols == 0 else None
         if i > cols*(rows-1)-1:
             if i == 9:

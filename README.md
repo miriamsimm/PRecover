@@ -1,206 +1,202 @@
-# TODO: aktuell nur rauskopiert
 # PRecover: Process Rate Recovery with Machine Learning
--> Overview of the project and the code
 
-This repository contains the source code for the recovery of microphysiscal process rates related to the two-moment microphysics scheme from ICON model output. The data (source code, ICON related data, trained models) is also published on Zenodo (code: link, datasets: link).
+<!-- TODO: add DOI badge once Zenodo record is created -->
+<!-- [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX) -->
 
--> One key figure
+This repository contains the source code of PRecover, a machine learning based method
+for the recovery of microphysical process rates in the Seifert and Beheng two-moment microphysics (Seifert and Beheng, 2006) scheme from ICON model output. The corresponding preprint *"PRecover 0.1: Process Rate Recovery with Machine Learning"* is available on arXiv and submitted to *Geoscientific Model Development*.
 
+The output of the ICON model simulations (https://www.icon-model.org) used for training and evaluation as well as the trained models and the archived version of the repository are available on **[Zenodo](link)**.
+- [Code archive](link)
+- [Datasets](link)
+- [Trained models](link)
 
--> Authors
+![PRecover Flowchart](fig01.pdf)
 
-> Citation Preprint
-> Citation Zenodo
->
+## Citation
 
+If you use this repository in your work, please cite:
 
-**Need to include**
-- License
-- Readme
-- Data (everythin, ICON, etc.)
-- Link to Data access
-- Zenodo connection
-- Getting started
-- Project structure (Tree) -> ClimSim Kaggle Competition
-- Citation 
-- References
-- Requirements, troubleshooting, issues readme: RAM, Storage, etc. (describe partitions)
-- DOI
+<!-- TODO: insert preprint citation once available -->
+> Simm, M. et al. (2025). *PRecover: ...* Preprint available at ...
 
+<!-- TODO: insert Zenodo citation once available -->
+> Simm, M. (2025). *PRecover* [Software]. Zenodo. https://doi.org/10.5281/zenodo.XXXXXXX
+
+## Authors
+
+Miriam Simm (miriam.simm@kit.edu)
+
+## Project Structure
 
 ```
-├── dir_name/          # 
-│   ├── sub_dir_name/             # 
-│   ├── sub_dir_name/          # 
-│   ├── /            # 
-│   ├── /         # 
-│   ├── /        # 
-│   └── /                 # 
-│       └── */       # 
+MPR_recovery/
 │
-├── /               # 
-│   ├── /              # 
-│   └── /               # 
+├── configs/                   # Configuration files
+│   ├── config.json            #   Per-process-rate settings and input variables
+│   └── config_bounds.json     #   Time-selection bounds per training date
 │
-├── /            # 
-├── /        # 
+├── ConformalMPR/              # Sub-package: conformal prediction intervals (CQR / SCP)
+│   |                          # based on [ConformalMPR](https://github.com/miriamsimm/ConformalMPR)
+│   └── src/ConformalMPR/
+│       ├── losses.py          #   Quantile loss function
+│       ├── models.py          #   Quantile regression model wrappers
+│       ├── plots.py           #   Interval diagnostic plots
+│       ├── utils.py           #   Calibration utilities (PICP, NMPIW)
+│       └── training/
+│           └── training.py    #   CQR / SCP training
 │
-├── .ipynb   # 
-└── .ipynb   # 
+├── plotting/                  # Plotting scripts for results
+│   ├── plot_results.py        #   Bar charts, time-step plots, histograms, feature importances
+│   ├── plot_domains.py        #   Domain maps of case studies (ICE-POP, MOSAiC)
+│   └── plot_radolan.py        #   RADOLAN plot on ICON-D2 domain
+│
+├── scripts/                   # SLURM batch submission scripts  # TODO: überprüfen
+│   ├── run_training.sh        #   Script for training (data loading → pre-processing → tuning → training)
+│   ├── run_evaluation.sh      #   Script for combined evaluation (including prediction intervals)
+│   ├── run_prediction.sh      #   Script to run prediction on new ICON output
+│   ├── run_recalculation.sh   #   Script to run recalculation baseline
+│   ├── run_visualisation.sh   #   Script to generate vertical-profile and spatial-distribution plots
+│   └── create_plots.sh        #   Script to generate publication figures (plot_results.py) # TODO: ändern
+│
+├── src/PRecover/              # Main package
+│   ├── models.py              #   ML model classes (NN, RF, XGB, BaselineModel)
+│   ├── utils.py               #   Shared utilities (pre-processing, evaluation, argument parsing)
+│   ├── visualisation.py       #   Vertical profile & spatial distribution plots
+│   ├── prediction/
+│   │   ├── load_data_prediction.py   # MPI/Dask data pre-processing for inference
+│   │   └── prediction.py             # Classification → regression prediction
+│   └── training/
+│       ├── combined_evaluation.py    # Combined classification-regression evaluation (including prediction intervals)
+│       ├── hyperparameter_tuning.py  # Random-search hyperparameter tuning
+│       ├── load_data_training.py     # MPI/Dask data pre-processing for training
+│       ├── plot_training.py          # Training plots
+│       ├── recalculation.py          # Recalculation baseline
+│       └── training.py               # Model training
+│
+├── outputs/                   # Runtime outputs (not tracked in git)
+│   ├── data/                  #   Intermediate analysis data
+│   └── plots/                 #   Publication figures
+│
+├── pyproject.toml
+├── README.md
+└── LICENSE
 ```
 
-### Data download / Data
+## Data
 
-The data is available at zenodo.org/... 
-
-## Content
-
-Directory strucutre, Tree
-
-## How to use the code
--> Installation
-
-Explain usage of shell scripts
-
-
-The code was executed on an HPC system with the following modules:
-
-module load cuda/12.4
-module load intel/2025.1_llvm
-module load openmpi/5.0
-module load mkl/2025.1
-
-The Python environment is defined in requirements.yml.
-TensorFlow and PyTorch used HPC-provided CUDA, cuDNN, and compiler stacks.
-
-HPC modules loaded:
-```
-  module load cuda/12.4
-  module load intel/2025.1_llvm
-  module load openmpi/5.0
-  module load mkl/2025.1
-```
-
-Python environment: defined in requirements.yml
-TensorFlow and PyTorch GPU builds rely on HPC-provided CUDA 12.4
+Expected directory layout on disk (set via `--data_path` / `--output_path`):
 
 ```
-conda env create -f requirements.yml
-conda activate myproject
+<data_path>/
+└── icon_run_<DATE>_<MODE>_<TIMESTEP>/
+    ├── NWP_LAM_DOM01_<DATETIME>Z.nc         # ICON state variables (inputs)
+    └── NWP_LAM_DOM01_<DATETIME>Z_rates.nc   # ICON process rates
+```
+
+## Installation
+If you want to use the code, start with  # TODO: verify this
+```sh
+$ git clone https://github.com/miriamsimm/MPR_recovery.git
+$ cd MPR_recovery
+$ pip install -e .
+```
+Alternatively, install directly from GitHub
+```sh
+$ pip install git+https://github.com/miriamsimm/MPR_recovery.git
+```
+
+## Requirements
+- Dask # TODO: testen, verifizieren
+- Matplotlib
+- NumPy
+- Pandas
+- PyTorch
+- [Quantile_forest](https://github.com/zillow/quantile-forest)
+- Scikit-Learn
+- [Xarray](https://github.com/pydata/xarray)
+- XGBoost
+
+
+### HPC modules (KIT HoreKa)
+
+The code was developed and run on the HoreKa HPC system at KIT. GPU builds of TensorFlow and PyTorch rely on the system-provided CUDA stack:
+
+```bash
+module load devel/cuda/12.4
+module load compiler/intel/2025.1_llvm
+module load mpi/openmpi/5.0
+module load numlib/mkl/2025.1
+module load jupyter/base/2025-01-14
+```
+
+## Usage
+
+All main workflows are controlled by the shell scripts in `scripts/`. Each script submits SLURM jobs, waits for them, and chains dependent steps automatically.
+
+**Before running:** open the script and set all required fields at the top of the file, e.g.:
+
+```bash
+EMAIL=<your-email>            # SLURM notification email
+ACCOUNT=<your-slurm-account>  # SLURM billing account
+ICON_INPUT_WS=<path>          # directory containing ICON output
+OUTPUT_WS=<path>              # workspaces for all generated outputs
+```
+
+### Training pipeline
+
+```bash
+cd scripts
+bash run_training.sh
+```
+
+Steps performed automatically:
+1. **Data loading and pre-processing** — extracts and filters ICON data per process rate and date
+2. **Hyperparameter tuning** — random search with resubmission on timeout and check for number of tested combinations
+3. **Model training** — trains best model from tuning, evaluates on test set
+
+### Evaluation 
+Combined classification-regression for evaluation, option to include prediction intervals:
+
+```bash
+bash run_evaluation.sh
+```
+
+### Prediction on new ICON model output
+
+```bash
+bash run_prediction.sh   # set DATE and PROCESS_RATES at top of script
 ```
 
 
+## Hardware & Resource Notes
 
-## Feedback / Contributing
+- Training certain process rates (e.g. `d_qx_riming`, `d_qi_homhet`) requires
+  ≥ 500 GB RAM on the `large` SLURM partition (HoreKa).
+- Neural network training benefits significantly from a GPU; set `USE_GPU=True`
+  in the shell scripts.
 
-## Contact
+<!-- TODO: add storage estimates per process rate / time step -->
 
+## References
 
+1. Seifert, A. and Beheng, K. D.
 
-The GitHub Copilot Extension for Visual Studio Code (https://github.com/features/copilot, https://code.visualstudio.com/docs/copilot/overview) was used for code completions for repeated code.
+   *A Two-Moment Cloud Microphysics Parameterization for Mixed-Phase Clouds. Part 1: Model Description*
 
+   Meteorology and Atmospheric Physics, 2006
 
-- train.py needs a description of all the steps needed to train a model for a new process rate or dataset (diffrent time step, resolution, etc) from scatch
-- predict.py needs a description of all the steps needed to create a prediction for a process rate
-- utils.py contains necessary (helper) functions
-- config.json contains configuration for classification and regression runs (inputs, output, hyperparameters, miscallaneous information)
-- saved_models/ contains all pretrained models -> need description file on what it contains
-- default config needs to contain default settings for all the process rates (e.g. default models -> should be the best ones)
+   https://doi.org/10.1007/s00703-005-0112-4
 
-Im Readme:
-- List of Figures
-- License
-- Dependencies
-- Installationsanleitung
-- Data und Data access -> Zenodo
-- Link zu Paper/preprint
-- Content of Repository description
+2. Simm, M., Hoose, C. and Beucler, T.
 
-- externe Documentation (auf Gihub Webpage)
+   *Calibrated Conformal Prediction Intervals for Microphysical Process Rates*
 
+   https://github.com/miriamsimm/ConformalMPR (ConformalMPR package)
 
-Furthermore, for the \ac{nn} models, we do not test a fixed number of hyperparameter combinations. Instead, we set a minimum of 20 hyperparameter combinations to be tested. Additional hyperparameter combinations are tested as long as less than 20 combinations result in scores $F_1 > 0$ \note{resp.} $R^2 > 0$ and the median validation $F_1$-/$R^2$ score, calculated for all combinations with positive $F_1$-/$R^2$ score, is $\overline{F_1} < 0.5$ \note{resp.} $\overline{R^2} < 0.5$.
-Tuning the hyperparameters for the \ac{rf} and gradient boosting models requires significantly less computational resources, therefore we test a fixed number of 50 hyperparameter combinations for the \ac{rf} and 300 hyperparameter combinations for the gradient boosting models.
+   https://doi.org/10.48550/arXiv.2603.27699 (arXiv preprint)
 
 
-\appendixtables
-\begin{table*}[t]
-\centering
-\caption{Hyperparameter combinations that were excluded from the possible combintations tested during hyperparameter tuning.}
-\label{table:excluded_hyperparameter_combinations}
-\begin{tabular}{l l}
-\tophline
-    {Model architecture} & {Excluded combination} \\
-\middlehline
-    {Random Forest} & {\texttt{n\_estimators} $\geq 400$, \texttt{max\_depth} $= 100$} \\
-%\middlehline
-    {Neural Network} & {\texttt{num\_nodes} $\geq 224$, \texttt{batch\_size} $< 128$} \\
-    {} &  {\texttt{num\_nodes} $\geq 256$, \texttt{num\_layers} $\geq 4$, \texttt{batch\_size} $= 32$} \\
-    {} &  {\texttt{num\_nodes} $= 512$, \texttt{num\_layers} $\geq 3$} \\
-    {} &  {\texttt{num\_nodes} $\leq 64$, \texttt{num\_layers} $\leq 2$, \texttt{decay\_factor} $= 10^{-6}$} \\
-\bottomhline
-\end{tabular}
-\end{table*}
+## License
 
-
-/training
-    /load_data.py
-    - the directories with the icon output must be named "icon_run_DATE_INTEGRATION_MODE_TIMESTEP" and the individual files "NWP_LAM_DOM01_DATETTIME*Z/*_rates.nc", e.g.
-    /hyperparameter_tuning.py
-    - njobs can be adapted based on architecture (line 137, 587)
-    /training.py and training_cqr.py
-    - njobs (line 57, 56; 103)
-    /combined_evaluation.py
-    - njobs (line 40, 93)
-    - Execution from run_combined_evaluation.sh
-/tables
-    /compute_mean_table.py
-    - Program to create table with mean values for tables in paper (only with selected process rates) (saved to .txt)
-    - Needs model task (cl., reg.), path to results dir (e.g. "/hkfs/work/workspace/scratch/pz4990-output_training/")
-    - Optional: scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    - Execution from get_results.sh
-    /compute_mean_scores.py
-    - Program to compute mean scores for all process rates (results from classification, regression, combined evaluation), prints them directly
-    - Needs model task (cl., reg.), path to results dir (e.g. "/hkfs/work/workspace/scratch/pz4990-output_training/")
-    - Optional: scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    - Execution with python compute_mean_scores.py
-    /get_results_table.py
-    - Program to create table with results for all process rates and coverage (paper and Appendix) (saved to .txt)
-    - Needs model task (cl., reg., eval.), path to results dir (e.g. "/hkfs/work/workspace/scratch/pz4990-output_training/") and time_step (only if model task is not "evaluation", options: "acc_1min", "acc_10min", "acc_30min", "inst_10min"), 
-    - Optional: table_type (option "number"), scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    - Execution from get_results.sh
-/figures
-    /feature_importances.py
-    - Program to compute feature importances for RF models, used for comparison with wind fields (process rates are set accordingly, if other rates are of interest, this needs to be set in the program directly)
-    - Needs: path_to_config (in training), results_dir, time_step
-    - Execution from plot_all.sh
-    /plot_domains.py
-    - Program to plot domains for case studies (ICEPOP: acc. precip, MOSAiC: sea ice fraction)
-    - Execution from plot_domains.sh
-    - Needs: extpar_file, output_dir (only for ICEPOP domain) -> MÜSSEN MIT HOCHGELADEN WERDEN!
-    /plot_bars.py
-    - Needs: model_task (cl., reg.), results_dir, plot_type (options are "problematic", "wind", "all", "warmrain", "ice", "test", "selected")
-    - Optional: scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    - For the paper, only plot_types "selected" and "remaining" are used
-    - Execution from plot_all.sh
-    /plot_bars_evaluation.py
-    - Execution from plot_all.sh
-    - Needs: results_dir, plot_type
-    - Optional: scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    /plot_bars_comparison.py
-    - Slightly unnecessary, could be merged with other plotting program
-    - Needs: model_task (cl., rg.), results_dir, time_step, plot_type (options are "compare_wind", "compare_average", "compare_scaling", "compare_threshold")
-    - Optional: scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    /plot_time_steps.py
-    - Needs: model_task (cl., rg.), results_dir, plot_type ("main" or "appendix")
-    - Optional: scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    /plot_histograms_prediction.py
-    - Programm to create histograms of output vs. sampled dataset vs. ML prediction
-    - Needs: config_path, data_path (path to histogram data), results_dir
-    - Optional: integration_mode (default: "acc"), time_step (default: "10min"), scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-    /plot_histograms_combined_evaluation.py
-    - Needs: config_path, results_dir, integration_mode, time_step
-    - Optional: scaling (default "minmax"), num_samples (formatted, default "1f0e7"), transform_labels (default: "log")
-/histograms
-    /histogram_data.py
-    - Needs: icon_data_path, histogram_data_path, time_step, data_variables
+This project is licensed under the MIT License. Please see [LICENSE](LICENSE) for further information.

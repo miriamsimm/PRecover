@@ -1,0 +1,593 @@
+#!/bin/bash
+set -e
+echo $! 
+
+# TODO: skript überarbeiten
+
+#================================================================================
+# Settings
+#================================================================================
+MODELS=("rf") #  "xgb" "nn") # models to train and tune
+MODEL_TASK="regression" # "regression" # "evaluation"
+TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
+INTEGRATION_MODE="inst" # "acc"
+TRANSFORM="log"
+SCALING_METHOD="minmax" # "z", "maxabs"
+SAMPLE_SIZE=1e7
+DATASET_SPLIT=0.2 # 0.8 for 80% training, 20% testing
+SAMPLE_FRACTION=0.05
+SEED=42 # random seed for reproducibility
+
+# TODO: option for re-training and re-tuning
+# TODO: option for prediction intervals -> maybe re-use conformal prediction repo?
+# TODO: combine this with work on previous runscript
+
+DATES="20220117 20220216 20220315 20220415 20220519 20220616 20220717 20220819 20220916 20221018 20221117 20221216 20230121 20230223 20230325 20230423 20230522 20230623 20230723"
+ALL_PROCESS_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
+ALL_PROCESS_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep_pos d_qi_dep_neg d_qs_dep_pos d_qs_dep_neg d_qg_dep_pos d_qg_dep_neg d_qh_dep_pos d_qh_dep_neg"
+WIND_RATES="d_qi_hom d_qi_homhet d_qc_melt d_qi_hom_wind d_qi_homhet_wind d_qc_melt_wind"
+AVGERAGE_RATES="d_qr_ac_avg d_qr_acc_avg d_qr_evap_avg"
+THRESHOLD_RATES="d_qr_ac_thr d_qr_acc_thr d_qr_evap_thr"
+SELECTED_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep"
+SELECTED_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep_pos d_qi_dep_neg"
+
+PROCESS_RATES_CLASSIFICATION=$ALL_PROCESS_RATES_CLASSIFICATION
+PROCESS_RATES_REGRESSION="d_qnc_sc d_qnr_sc d_qr_acc" # $ALL_PROCESS_RATES_REGRESSION
+if [ "$MODEL_TASK" = "classification" ]; then
+	PROCESS_RATES="d_qr_ac"
+elif [ "$MODEL_TASK" = "regression" ]; then
+	PROCESS_RATES="$PROCESS_RATES_REGRESSION"
+fi
+
+# Settings for HoreKa HPC system at KIT # TODO: change email and account
+EMAIL=miriam.simm@kit.edu
+NOTIFICATIONS="END,FAIL,REQUEUE"
+ACCOUNT=hk-project-test-p0027053
+CPU_PARTITION=dev_cpuonly
+GPU_PARTITION=accelerated
+LARGE_PARTITION=large
+N_TASKS_PER_NODE=76
+CPU_PER_TASK=1
+SET_MEM=497500mb
+BEGIN=now
+
+USE_LSDF=True
+USE_GPU=True
+ASSIGN_ACCOUNT=True
+
+CUDA_VERSION="devel/cuda/12.4"
+MODULE="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
+VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
+
+CONFIG="../configs/config.json"
+if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
+	ICON_INPUT_WS="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
+else
+	ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-icon_output"
+fi
+# ICON_INPUT_WS="" # Workspace where ICON output is stored
+OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis" # Output workspace
+# DATA_PATH="/hkfs/work/workspace/scratch/pz4990-input_data_$MODEL_TASK" # Workspace for generated datasets
+
+#================================================================================
+# Directories
+#================================================================================
+OUTPUT_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}" # Directory where the results will be stored
+
+if [ "$USE_LSDF" = "True" ]; then # only for HoreKa system at KIT
+	USE_LSDF="#SBATCH --constraint=LSDF"
+else
+	USE_LSDF=""
+fi
+if [[ "$USE_GPU" != "True" && "$USE_GPU" != "False" ]]; then
+	echo "Error: USE_GPU must be set to 'True' or 'False'."
+	exit 1
+fi
+if [ "$ASSIGN_ACCOUNT" = "True" ]; then
+	ASSIGN_ACCOUNT="#SBATCH --account=${ACCOUNT}"
+else
+	ASSIGN_ACCOUNT=""
+fi
+if [ ! -d "$ICON_INPUT_WS" ]; then
+	echo "Error: Workspace $ICON_INPUT_WS not found."
+	exit 1
+fi
+if [ ! -d $OUTPUT_PATH ]; then
+	if [ ! -d "$OUTPUT_WS" ]; then
+		echo "Error: Output workspace not found."
+		exit 1
+	else
+		mkdir -p $OUTPUT_PATH
+	fi
+fi
+
+DATA_PATH="${OUTPUT_PATH}/datasets/$MODEL_TASK" # Workspace for generated datasets
+SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
+PREPROCESSING_PATH="${OUTPUT_PATH}/preprocessed_data/${MODEL_TASK}" # Directory for preprocessed data
+TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
+MODEL_PATH="${OUTPUT_PATH}/saved_models/${MODEL_TASK}" # Directory for trained models
+TUNING_PATH="${OUTPUT_PATH}/tuning/${MODEL_TASK}" # Directory for tuning results
+CONFIG_PATH="${OUTPUT_PATH}/configs" # Directory for configuration files
+PLOT_PATH="${OUTPUT_PATH}/plots/${MODEL_TASK}" # Directory for plots
+RESULTS_PATH="${OUTPUT_PATH}/results/${MODEL_TASK}" # Directory for results
+
+if [ ! -d $DATA_PATH ]; then
+	mkdir -p $DATA_PATH
+fi
+if [ ! -d $SLURM_PATH ]; then
+	mkdir -p $SLURM_PATH
+fi
+if [ ! -d $PREPROCESSING_PATH ]; then
+	mkdir -p $PREPROCESSING_PATH
+fi
+if [ ! -d $TMP_PATH ]; then
+	mkdir -p $TMP_PATH
+fi
+if [ ! -d $MODEL_PATH ]; then
+	mkdir -p $MODEL_PATH
+fi
+if [ ! -d $TUNING_PATH ]; then
+	mkdir -p $TUNING_PATH
+fi
+if [ ! -d $CONFIG_PATH ]; then
+	mkdir -p $CONFIG_PATH
+fi
+if [ ! -d $PLOT_PATH ]; then
+	mkdir -p $PLOT_PATH
+fi
+if [ ! -d $RESULTS_PATH ]; then
+	mkdir -p $RESULTS_PATH
+fi
+
+#================================================================================
+# Functions
+#================================================================================
+script_name=$(basename -- "$0")
+cp "${script_name}" $OUTPUT_PATH
+cp "${CONFIG}" $OUTPUT_PATH 
+
+get_job_status() {
+	local job="$1"
+	sacct -j "$job" --format=JobIDRaw,State --noheader 2>/dev/null | awk -v job="$job" '$1 == job {print $2}'
+}
+
+stats() {
+	local filename="$1"
+	python3 -c "
+import json
+import numpy as np
+
+filename = '$filename'
+with open(filename) as f:
+	if 'regression' in filename.lower():
+		vals = [json.loads(line)['R2 (val)'] for line in f]
+	else:
+		vals = [json.loads(line)['F1 (val)'] for line in f]
+num_all = len(vals)
+vals = [val for val in vals if val > 0.0]
+vals = np.array(vals)
+mean = np.mean(vals)
+median = np.median(vals)
+num = len(vals)
+
+print(mean, median, num, num_all)
+"
+}
+
+# Manual job dependencies and resubmissions
+# TODO: check if resubmission works for finish_tuning -> seems to work, double check
+wait_for_jobs() {
+	local sleep_time="${1:-600}"
+	local max_iterations="${2:-0}"
+	local job_name="$3"
+	local jobs=("${@:4}")
+	echo "Check job status: sleep_time=$sleep_time seconds, max_iterations=$max_iterations, job_name=$job_name, jobs=${jobs[*]}"
+
+	local remaining_jobs=("${jobs[@]}")
+	if [[ ${#remaining_jobs[@]} -eq 0 ]]; then
+		echo "No jobs to wait for."
+		return
+	fi
+
+	while [[ ${#remaining_jobs[@]} -gt 0 ]]; do
+		echo "Remaining jobs:" "${remaining_jobs[@]}"
+		local updated_jobs=() # Array to store jobs that are still pending or running
+		for job in "${remaining_jobs[@]}"; do
+			local status
+			status=$(get_job_status "$job")
+			local original_job_id="${job_to_original_id[$job]:-$job}"
+			local count="${job_resubmissions[$original_job_id]:-0}"
+			current_date_time=$(date '+%Y-%m-%d %H:%M:%S')
+			if [[ -z "$status" ]]; then
+                updated_jobs+=("$job")
+                continue
+            fi
+			if [[ ! "$status" =~ ^(COMPLETED|FAILED|CANCELLED|TIMEOUT|NODE_FAIL|OUT_OF_MEMORY|UNKNOWN)(\+.*)?$ ]]; then
+				echo "   ➔ $current_date_time:  Job $job is still in status $status."
+				updated_jobs+=("$job")
+			else
+				echo "   ➔ $current_date_time:  Job $job finished with status $status." 
+				if [[ "$status" =~ ^(TIMEOUT)(\+.*)?$ ]]; then
+					if [[ "$job_name" =~ "hyperparameter_tuning" ]]; then
+						read -r mean median num num_all <<< "$(stats "${job_to_filename[$job]}")"
+						if (( $(echo "$median > 0.5" | bc -l) )) && (( $(echo "$num > 20.0" | bc -l) )); then
+							echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. No further tuning needed. Resubmitting with shorter runtime to finish tuning and write config file."
+							sed -i "s/#SBATCH --partition=.*/#SBATCH --partition=${CPU_PARTITION}/" "${job_to_script[$job]}"
+							sed -i "s/#SBATCH --time=.*/#SBATCH --time=00:10:00/" "${job_to_script[$job]}"
+							sed -i "s/python -m MPR_recovery.training.hyperparameter_tuning/python -m MPR_recovery.training.hyperparameter_tuning --finish_tuning/" "${job_to_script[$job]}"
+							new_job=$(sbatch --parsable "${job_to_script[$job]}")
+							echo "   ➔ $current_date_time: Resubmitted as job $new_job."
+							job_resubmissions["$original_job_id"]=$((count + 1))
+							job_to_script["$new_job"]="${job_to_script[$job]}"
+							job_to_original_id["$new_job"]="$original_job_id"
+							job_to_filename["$new_job"]="${job_to_filename[$job]}"
+							updated_jobs+=("$new_job")
+						else
+							echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Further tuning is needed."
+							if (( count < max_iterations )); then
+								echo "Job $job timed out. Resubmitting (attempt $((count + 1))/$max_iterations)."
+								new_job=$(sbatch --parsable "${job_to_script[$job]}")
+								echo "   ➔ Resubmitted as job $new_job."
+								job_resubmissions["$original_job_id"]=$((count + 1))
+								job_to_script["$new_job"]="${job_to_script[$job]}"
+								job_to_original_id["$new_job"]="$original_job_id"
+								job_to_filename["$new_job"]="${job_to_filename[$job]}"
+								updated_jobs+=("$new_job")
+							else
+								echo "$current_date_time:  Job $original_job_id has been resubmitted $count times and reached the maximum number of resubmissions."
+								echo "Run did not complete due to timeout."
+								read -r mean median num num_all <<< "$(stats "${job_to_filename[$job]}")"
+								if (( $(echo "$median > 0.25" | bc -l) )) && (( $(echo "$num_all > 20.0" | bc -l) )); then
+									echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Stopping hyperparameter tuning."
+									continue
+								else
+									echo "$current_date_time: After $num_all iterations, Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Stopping hyperparameter tuning."
+									exit 1 # do not exit here (other runs might still be running or pending), just do not resubmit anymore
+								fi
+							fi
+						fi
+					else
+						if (( count < max_iterations )); then
+							echo "$current_date_time: Job $job timed out. Resubmitting (attempt $((count + 1))/$max_iterations)."
+							new_job=$(sbatch --parsable "${job_to_script[$job]}")
+							echo "   ➔ $current_date_time: Resubmitted as job $new_job."
+							job_resubmissions["$original_job_id"]=$((count + 1))
+							job_to_script["$new_job"]="${job_to_script[$job]}"
+							job_to_original_id["$new_job"]="$original_job_id"
+							updated_jobs+=("$new_job")
+						else
+							echo "$current_date_time: Job $original_job_id has been resubmitted $count times and reached the maximum number of resubmissions."
+							echo "Run did not complete due to timeout."
+							exit 1 # do not exit here (other runs might still be running or pending), just do not resubmit anymore
+						fi
+					fi
+				elif [[ "$status" =~ ^(OUT_OF_MEMORY)(\+.*)?$ ]]; then
+					if [[ "$job_name" =~ "hyperparameter_tuning" ]]; then
+						if (( count < max_iterations )); then
+							echo "$current_date_time: Job $job ran out of memory. Resubmitting (attempt $((count + 1))/$max_iterations)."
+							new_job=$(sbatch --parsable "${job_to_script[$job]}")
+							echo "   ➔ $current_date_time: Resubmitted as job $new_job."
+							job_resubmissions["$original_job_id"]=$((count + 1))
+							job_to_script["$new_job"]="${job_to_script[$job]}"
+							job_to_original_id["$new_job"]="$original_job_id"
+							job_to_filename["$new_job"]="${job_to_filename[$job]}"
+							updated_jobs+=("$new_job")
+						else
+							echo "$current_date_time: Job $original_job_id has been resubmitted $count times and reached the maximum number of resubmissions."
+							echo "Run did not complete due to OOM error."
+							exit 1 # do not exit here (other runs might still be running or pending), just do not resubmit anymore
+						fi
+					else
+						echo "$current_date_time: Job $job did not complete due to OOM error."
+						exit 1 # do not exit here (other runs might still be running or pending), just do not resubmit anymore
+					fi
+				elif [[ "$status" =~ ^(COMPLETED)(\+.*)?$ ]]; then
+					echo "$current_date_time: Job $job completed successfully."
+				elif [[ "$status" =~ ^(FAILED|CANCELLED|NODE_FAIL|OUT_OF_MEMORY|UNKNOWN)(\+.*)?$ ]]; then
+					echo "$current_date_time: Job $job failed with status $status."
+					exit 1 # do not exit here (other runs might still be running or pending), just do not resubmit anymore
+				fi
+			fi
+		done
+		remaining_jobs=("${updated_jobs[@]}")
+		if [[ ${#remaining_jobs[@]} -gt 0 ]]; then
+			echo "$current_date_time: ${#remaining_jobs[@]} job(s) still pending or running. Checking again in $sleep_time seconds."
+			sleep "$sleep_time"
+		fi
+	done
+	echo "$current_date_time: All jobs have finished."
+}
+
+#================================================================================
+# Run all tasks
+#================================================================================
+log_file="${SLURM_PATH}/log_${script_name%.*}.txt"
+
+echo "Script started at $(date)" | tee "$log_file"
+echo "Script name: $script_name" | tee -a "$log_file"
+echo " " | tee -a "$log_file"
+echo "Using workspace $ICON_INPUT_WS for ICON input data." | tee -a "$log_file"
+echo "Using workspace $OUTPUT_PATH for output." | tee -a "$log_file"
+echo " " | tee -a "$log_file"
+echo "Settings:" | tee -a "$log_file"
+echo "  MODEL_TASK: $MODEL_TASK" | tee -a "$log_file"
+echo "  INTEGRATION_MODE: $INTEGRATION_MODE" | tee -a "$log_file"
+echo "  TIMESTEP: $TIMESTEP" | tee -a "$log_file"
+echo "  PROCESS_RATES: $PROCESS_RATES" | tee -a "$log_file"
+echo " " | tee -a "$log_file"
+
+#================================================================================
+# Data generation
+#================================================================================
+declare -A job_to_script
+declare -A job_to_filename
+declare -A job_to_original_id
+declare -A job_resubmissions
+
+run_scripts() {
+local PROCESS_RATE=$1
+
+echo "Running scripts for process rate: $PROCESS_RATE"
+declare -a all_jobs_load_data=()
+for DATE in $DATES; do
+	if [ ! -e "${DATA_PATH}/${PROCESS_RATE}_${DATE}_${INTEGRATION_MODE}_${TIMESTEP}.nc" ]; then
+		script_name="${MODEL_TASK}_${PROCESS_RATE}_${DATE}_load_data.sh"
+		script_path="${TMP_PATH}/${script_name}"
+
+        RUNTIME_LOAD_DATA="00:40:00"
+
+		echo "Generating data for ${PROCESS_RATE}, ${DATE}..."
+		cat > "$script_path" <<-EOF_data
+		#!/bin/bash 
+		#SBATCH --job-name="${TIMESTEP}_${DATE}_load_data_${PROCESS_RATE}_${MODEL_TASK}"
+		#SBATCH --time=${RUNTIME_LOAD_DATA}
+		#SBATCH --nodes=1
+		#SBATCH --ntasks-per-node=${N_TASKS_PER_NODE}
+		#SBATCH --cpus-per-task=${CPU_PER_TASK}
+		#SBATCH --begin=${BEGIN}
+		${ASSIGN_ACCOUNT}
+		#SBATCH --partition=${CPU_PARTITION}
+		${USE_LSDF}
+		#SBATCH --output=${SLURM_PATH}/%x_out.txt
+		#SBATCH --mail-type=FAIL,COMPLETED,TIMEOUT
+		#SBATCH --mail-user=${EMAIL}
+
+		module load ${CUDA_VERSION} ${MODULE}
+		source ${VENV}
+
+		export OMPI_MCA_coll_hcoll_enable=0
+		export PYTHONUNBUFFERED=TRUE
+
+		mpirun -np ${N_TASKS_PER_NODE} -report-bindings python -m PRecover.training.load_data_training \
+		--seed="${SEED}" \
+		--data_path="${ICON_INPUT_WS}" \
+		--output_path="${DATA_PATH}" \
+		--config=${CONFIG} \
+		--model_task="${MODEL_TASK}" \
+		--integration_mode="${INTEGRATION_MODE}" \
+		--process_rate="${PROCESS_RATE}" \
+		--date="${DATE}" \
+		--timestep="${TIMESTEP}" \
+		--sample_fraction="${SAMPLE_FRACTION}"
+
+		EOF_data
+
+		chmod +x "$script_path"
+		job=$(sbatch --parsable "$script_path")
+		job_to_script["$job"]="$script_path"
+		all_jobs_load_data+=("$job")
+		echo "Submitted batch job $job for date ${DATE}."
+	else
+		echo "Data for ${PROCESS_RATE}, ${DATE} already exists. Skipping data generation."
+	fi
+done
+
+wait_for_jobs 60 2 "load_data" "${all_jobs_load_data[@]}"
+echo "End of data generation loop."
+echo " "
+
+#================================================================================
+# Hyperparameter tuning
+#================================================================================
+declare -a all_jobs_hyperparameter_tuning=()
+for MODEL in "${MODELS[@]}"; do
+	# TODO: removed option for re-tuning for now
+	if [ "$MODEL" = "nn" ]; then
+		PARTITION=$CPU_PARTITION
+		GPU=""
+		MEM=""
+		RUNTIME_TUNING="06:00:00"
+	elif [ "$MODEL" = "rf" ]; then
+		PARTITION=$LARGE_PARTITION
+		GPU=""
+		MEM=""
+		RUNTIME_TUNING="04:00:00"
+	elif [ "$MODEL" = "xgb" ]; then
+		PARTITION=$CPU_PARTITION
+		GPU=""
+		MEM=""
+		RUNTIME_TUNING="04:00:00"
+	fi
+	FINISH_TUNING=""
+	if awk -v task=${MODEL_TASK} -v model="${MODEL}" '
+		$0 ~ "^"task":" { in_task=1; next }
+		in_task && $0 ~ "^[^[:space:]]" { in_task=0 }
+		in_task && $0 ~ "^[[:space:]]+"model":" { found=1; exit }
+		END { exit !found }
+	' "${CONFIG_PATH}/config_${PROCESS_RATE}.yml"; then
+		echo "Hyperparameters found in config file. Skipping hyperparameter tuning."
+	else
+		if [ ! -e "${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl" ]; then
+			echo "No tuning log found for ${MODEL} model. Starting hyperparameter tuning."
+		else
+			echo "Tuning log found for ${MODEL} model."
+			if [ -f "${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl" ]; then
+				read -r mean median num num_all <<< "$(stats "${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl")"
+				echo "Stats for ${MODEL} model: Mean = $mean, Median = $median, Num > 0 = $num, Total Num = $num_all"
+				if (( $(echo "$median > 0.5" | bc -l) )) && (( $(echo "$num > 20.0" | bc -l) )); then
+					echo "Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. No further tuning needed. Submitting job with shorter runtime to finish the hyperparameter tuning and write the config file."
+					PARTITION=$CPU_PARTITION
+					RUNTIME_TUNING="00:10:00"
+					FINISH_TUNING="--finish_tuning"
+				else
+					echo "Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Further tuning is needed. Re-starting hyperparameter tuning."
+				fi
+			else
+				echo "Tuning log file not found for ${MODEL} model. Starting hyperparameter tuning."
+			fi
+		fi
+		script_name="${MODEL_TASK}_${MODEL}_${PROCESS_RATE}_hyperparameter_tuning.sh"
+		script_path="${TMP_PATH}/${script_name}"
+		echo "Hyperparameter tuning for ${PROCESS_RATE}..."
+		cat > "$script_path" <<-EOF_hyperparameter_tuning
+		#!/bin/bash
+		#SBATCH --job-name="${TIMESTEP}_hyperparameter_tuning_${PROCESS_RATE}_${MODEL}_${MODEL_TASK}"
+		#SBATCH --time=${RUNTIME_TUNING}
+		#SBATCH --nodes=1
+		${GPU}
+		#SBATCH --ntasks-per-node=${N_TASKS_PER_NODE}
+		#SBATCH --cpus-per-task=${CPU_PER_TASK}
+		${MEM}
+		#SBATCH --begin=${BEGIN}
+		${ASSIGN_ACCOUNT}
+		#SBATCH --partition=${PARTITION}
+		${USE_LSDF}
+		#SBATCH --output=${SLURM_PATH}/%x_out.txt
+		#SBATCH --mail-type=FAIL,TIMEOUT
+		#SBATCH --mail-user=${EMAIL}
+
+		module load ${CUDA_VERSION} ${MODULE}
+		source ${VENV}
+
+		export OMPI_MCA_coll_hcoll_enable=0
+		export PYTHONUNBUFFERED=TRUE
+
+		python -m PRecover.training.hyperparameter_tuning \
+		--seed="${SEED}" \
+		--process_rate="${PROCESS_RATE}" \
+		--data_path="${DATA_PATH}" \
+		--output_path="${OUTPUT_PATH}" \
+		--config=${CONFIG} \
+		--model_task="${MODEL_TASK}" \
+		--integration_mode="${INTEGRATION_MODE}" \
+		--timestep="${TIMESTEP}" \
+		--scaling_method="${SCALING_METHOD}" \
+		--sample_size="${SAMPLE_SIZE}" \
+		--transform="${TRANSFORM}" \
+		--model="${MODEL}" \
+		--dataset_split="${DATASET_SPLIT}" \
+		--n_tasks=${N_TASKS_PER_NODE} \
+		${FINISH_TUNING}
+
+		EOF_hyperparameter_tuning
+
+		chmod +x "$script_path"
+		job=$(sbatch --parsable "$script_path")
+		echo "Submitted batch job $job for hyperparameter tuning of ${MODEL} model with script ${script_path}."
+		job_to_script["$job"]="$script_path"
+		job_to_filename["$job"]="${TUNING_PATH}/log_${PROCESS_RATE}_${MODEL_TASK}_${MODEL}.jsonl"
+		all_jobs_hyperparameter_tuning+=("$job")
+		echo "Submitted batch job $job for ${MODEL} model."
+	fi
+done
+
+wait_for_jobs 600 3 "hyperparameter_tuning" "${all_jobs_hyperparameter_tuning[@]}"
+echo "End of hyperparameter tuning loop."
+echo " "
+
+#================================================================================
+# Model training
+#================================================================================
+declare -a all_jobs_training=()
+for MODEL in "${MODELS[@]}"; do
+	echo "Training $MODEL for ${PROCESS_RATE}..."
+
+	# TODO: removed re-training for now
+
+	if [ "$MODEL" = "nn" ]; then
+		if [ "$USE_GPU" = "True" ]; then
+			PARTITION=$GPU_PARTITION
+			GPU="#SBATCH --gres=gpu:1"
+			MEM="#SBATCH --mem=${SET_MEM}"
+		else
+			PARTITION=$CPU_PARTITION
+			GPU=""
+			MEM=""
+		fi
+		RUNTIME_TRAINING="00:10:00"
+	elif [ "$MODEL" = "rf" ]; then
+		PARTITION=$CPU_PARTITION
+		GPU=""
+		MEM=""
+		RUNTIME_TRAINING="00:10:00"
+	elif [ "$MODEL" = "xgb" ]; then
+		PARTITION=$CPU_PARTITION
+		GPU=""
+		MEM=""
+		RUNTIME_TRAINING="00:10:00"
+	fi
+	script_name="${MODEL_TASK}_${PROCESS_RATE}_${MODEL}_training.sh"
+	script_path="${TMP_PATH}/${script_name}"
+
+	cat > "$script_path" <<-EOF_training
+	#!/bin/bash
+	#SBATCH --job-name="${TIMESTEP}_recalculation_${PROCESS_RATE}_${MODEL}_${MODEL_TASK}"
+	#SBATCH --time=${RUNTIME_TRAINING}
+	#SBATCH --nodes=1
+	${GPU}
+	#SBATCH --ntasks-per-node=${N_TASKS_PER_NODE}
+	#SBATCH --cpus-per-task=${CPU_PER_TASK}
+	${MEM}
+	#SBATCH --begin=${BEGIN}
+	${ASSIGN_ACCOUNT}
+	#SBATCH --partition=${PARTITION}
+	${USE_LSDF}
+	#SBATCH --output=${SLURM_PATH}/%x_%j_out.txt
+	#SBATCH --mail-type=${NOTIFICATIONS}
+	#SBATCH --mail-user=${EMAIL}
+
+	module load ${CUDA_VERSION} ${MODULE}
+	source ${VENV}
+
+	export OMPI_MCA_coll_hcoll_enable=0
+	export PYTHONUNBUFFERED=TRUE
+
+	python -m PRecover.training.recalculation_baseline \
+	--seed="${SEED}" \
+	--process_rate="${PROCESS_RATE}" \
+    --data_path="${DATA_PATH}" \
+	--output_path="${OUTPUT_PATH}" \
+	--config=${CONFIG} \
+	--model_task="${MODEL_TASK}" \
+	--integration_mode="${INTEGRATION_MODE}" \
+	--timestep="${TIMESTEP}" \
+	--scaling_method="${SCALING_METHOD}" \
+	--sample_size="${SAMPLE_SIZE}" \
+	--transform="${TRANSFORM}" \
+	--model="${MODEL}" 
+
+	EOF_training
+
+	chmod +x "$script_path"
+	job=$(sbatch --parsable "$script_path")
+	job_to_script["$job"]="$script_path"
+	all_jobs_training+=("$job")
+	echo "Submitted batch job $job for ${MODEL} model."
+done
+
+wait_for_jobs 600 3 "training" "${all_jobs_training[@]}"
+echo "End of model training loop."
+}
+
+export -f wait_for_jobs
+export -f run_scripts
+
+for PROCESS_RATE in $PROCESS_RATES; do (
+	echo "Running process rate: $PROCESS_RATE" | tee -a "$log_file"
+	local_log_file="${SLURM_PATH}/log_${script_name%.*}_${PROCESS_RATE}.txt"
+	run_scripts "$PROCESS_RATE" > "$local_log_file" 2>&1 &
+) &
+done
+
+wait 
+exit

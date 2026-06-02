@@ -11,22 +11,20 @@ MODEL_TASK="prediction"
 INTEGRATION_MODE="inst" # "acc"
 TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
 TRANSFORM="log"
-# TODO: do  I need the scaling method?
 SCALING_METHOD="minmax" # "z", "maxabs"
 SEED=42
 # PREDICTION_INTERVALS="False"
-
-PROCESS_RATES="d_qr_ac d_qr_acc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep"
+PROCESS_RATES="d_qr_ac d_qr_acc d_qr_evap d_qr_rf d_qr_melt d_qx_riming"
 DATE="20230623" # "20180307" for ICEPOP, "20200903" for MOSAiC
 DOMAIN="icond2" # "mosaic" "icepop"
 
 # Option to skip parts of the workflow
-SKIP_LOAD_DATA="False" # TODO: add option later
+SKIP_LOAD_DATA="True" # TODO: add option later
 
 EMAIL=miriam.simm@kit.edu
 NOTIFICATIONS="END,FAIL,REQUEUE"
 ACCOUNT=hk-project-test-p0027053
-CPU_PARTITION=cpuonly
+CPU_PARTITION=large
 GPU_PARTITION=accelerated
 LARGE_PARTITION=large
 N_TASKS_PER_NODE=76
@@ -42,12 +40,13 @@ CUDA_VERSION="devel/cuda/12.4" # e.g. cuda/12.4
 MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14" # e.g. intel/2025.1_llvm openmpi/5.0 numlib/mkl/2025.1 
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate" # Path to virtual environment with all required packages
 
-RUNTIME_LOAD_DATA="01:00:00"
-RUNTIME_PREDICTION="02:00:00"
+RUNTIME_LOAD_DATA="12:00:00"
+RUNTIME_PREDICTION="04:00:00"
 
 #================================================================================
 # Directories
 #================================================================================
+CONFIG="../configs/config.json"
 OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis" # Output workspace
 if [[ $DOMAIN = "icepop" ]]; then
 	ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop"
@@ -119,7 +118,7 @@ fi
 #================================================================================
 script_name=$(basename -- "$0")
 cp "${script_name}" "$OUTPUT_PATH"
-cp "configs/config.json" "$OUTPUT_PATH" # TODO: decide where to put config file
+cp "$CONFIG" "$OUTPUT_PATH"
 
 get_job_status() {
 	local job="$1"
@@ -195,7 +194,7 @@ declare -a all_jobs_load_data=()
 if [ "$SKIP_LOAD_DATA" != "True" ]; then
 	for PROCESS_RATE in $PROCESS_RATES; do
 		script_name="${PROCESS_RATE}_${DATE}_load_data.sh"
-		script_path="${TMP_DIR}/${script_name}"
+		script_path="${TMP_PATH}/${script_name}"
 
 		echo "Load data for ${PROCESS_RATE}, ${DATE} ..."
 		cat > "$script_path" <<-EOF_load_data
@@ -209,7 +208,7 @@ if [ "$SKIP_LOAD_DATA" != "True" ]; then
 		${ASSIGN_ACCOUNT}
 		#SBATCH --partition=${CPU_PARTITION}
 		${USE_LSDF}
-		#SBATCH --output=${SLURM_DIR}/%x_out.txt
+		#SBATCH --output=${SLURM_PATH}/%x_out.txt
 		#SBATCH --mail-type=${NOTIFICATIONS}
 		#SBATCH --mail-user=${EMAIL}
 
@@ -226,7 +225,7 @@ if [ "$SKIP_LOAD_DATA" != "True" ]; then
 		--date="${DATE}" \
         --data_path="${ICON_INPUT_WS}" \
 		--output_path="${DATA_PATH}" \
-		--config=configs/config.json \
+		--config="${CONFIG}" \
 		--integration_mode="${INTEGRATION_MODE}" \
 		--timestep="${TIMESTEP}" \
 
@@ -284,19 +283,19 @@ for PROCESS_RATE in $PROCESS_RATES; do
 	export OMPI_MCA_coll_hcoll_enable=0
 	export PYTHONUNBUFFERED=TRUE
 
-	python -m PRecover.prediction.predict \
+	python -m PRecover.prediction.prediction \
     --seed="${SEED}" \
     --process_rate="${PROCESS_RATE}" \
     --domain="${DOMAIN}" \
     --date="${DATE}" \
     --data_path="${DATA_PATH}" \
 	--output_path="${OUTPUT_PATH}" \
-    --config=configs/config.json \
+    --config="${CONFIG}" \
 	--model_task="${MODEL_TASK}" \
 	--integration_mode="${INTEGRATION_MODE}" \
     --timestep="${TIMESTEP}" \
-    --sample_size="${SAMPLE_SIZE}" \
     --transform="${TRANSFORM}" \
+	--scaling_method="${SCALING_METHOD}" \
 	
 	EOF_prediction
 

@@ -20,6 +20,12 @@ SEED=42 # random seed for reproducibility
 # TODO: option for prediction intervals -> maybe re-use conformal prediction repo?
 # TODO: combine this with work on previous runscript
 
+# The names of the process rates correspond to the names used in the manuscript in lowercase with a prefix "d_".
+# For process rates that can take positive and negative values (Table B5), we train two models predicting only the 
+# positive (negative) values. This is indicated by a suffix "_pos" ("_neg").
+# Note that the heterogeneous ice nucleation rate (QI\_HET) is named "d_qi_homhet".
+
+
 DATES="20220117 20220216 20220315 20220415 20220519 20220616 20220717 20220819 20220916 20221018 20221117 20221216 20230121 20230223 20230325 20230423 20230522 20230623 20230723"
 ALL_PROCESS_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
 ALL_PROCESS_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep_pos d_qi_dep_neg d_qs_dep_pos d_qs_dep_neg d_qg_dep_pos d_qg_dep_neg d_qh_dep_pos d_qh_dep_neg"

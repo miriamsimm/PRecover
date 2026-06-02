@@ -1,0 +1,9 @@
+.ipynb_checkpoints
+.vscode
+*.nc
+*.csv
+**/__pycache__/
+*.out
+__pycache__/
+*.egg-info
+training_data/

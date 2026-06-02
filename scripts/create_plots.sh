@@ -13,12 +13,12 @@ DATA_PATH="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"
 OUTPUT_PATH="/home/hk-project-aci/pz4990/MPR_recovery/outputs/plots"
 CONFIG_PATH="/home/hk-project-aci/pz4990/MPR_recovery/configs/config.json"
 
-python ../plotting_todo/plot_results.py \
+python ../plotting/plot_results.py \
     --data_path $DATA_PATH \
     --output_path $OUTPUT_PATH \
     --config $CONFIG_PATH
 
-# python ../plotting_todo/plot_domains.py \
+# python ../plotting/plot_domains.py \
 #     --data_path $DATA_PATH \
 #     --output_path $OUTPUT_PATH \
 #     --config $CONFIG_PATH
