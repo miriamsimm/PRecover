@@ -11,7 +11,14 @@ The output of the ICON model simulations (https://www.icon-model.org) used for t
 - [Datasets](link)
 - [Trained models](link)
 
-![PRecover Flowchart](fig01.pdf)
+<br />
+<p align="center">
+  <img src="fig01.png" alt="Recover Flowchart" style="width: 600px; height: auto;">
+</p>
+<p align="center">
+  <em>Overview of PRecover. The ICON schematic is adapted from Prill et al. (2024, Fig. 3.1). </em>
+</p>
+<br />
 
 ## Citation
 
@@ -37,7 +44,7 @@ MPR_recovery/
 │   └── config_bounds.json     #   Time-selection bounds per training date
 │
 ├── ConformalMPR/              # Sub-package: conformal prediction intervals (CQR / SCP)
-│   |                          # based on [ConformalMPR](https://github.com/miriamsimm/ConformalMPR)
+│   |                          # based on ConformalMPR package (https://github.com/miriamsimm/ConformalMPR)
 │   └── src/ConformalMPR/
 │       ├── losses.py          #   Quantile loss function
 │       ├── models.py          #   Quantile regression model wrappers

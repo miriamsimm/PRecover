@@ -369,7 +369,6 @@ def main():
         )
 
     # ----------Read results and write best combination to yaml (config)--------- #
-
     log_tuning = (
         f"{args.output_path}/tuning/{args.model_task}/"
         f"log_{args.process_rate}_{args.model_task}_{args.model}.jsonl"
