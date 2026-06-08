@@ -5,6 +5,7 @@
 # hydrometeors are zero, and writes _to_process.nc and _to_save.nc per time step.                          #
 # -------------------------------------------------------------------------------------------------------- #
 
+import argparse
 from datetime import datetime, timedelta
 import json
 import os
@@ -18,7 +19,7 @@ from mpi4py import MPI
 import numpy as np
 import pandas as pd
 import xarray as xr
-from PRecover.utils import get_args, set_seed
+from PRecover.utils import set_seed
 
 comm = MPI.COMM_WORLD
 rank = comm.Get_rank()
@@ -41,12 +42,26 @@ def main():
         - _to_save.nc: grid points will receive a predicted value of 0 and be merged back later.
     - Skips time steps where both files already exist.
 
-    Input files are read from args.data_path/icon_run_<date>_<mode>_<timestep>/
-    Output files are written to args.data_path  # TODO: check if this is true
-
     """
 
-    args = get_args()
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--date", type=str)
+    parser.add_argument("--domain", type=str)
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--icon_input_path", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--config", type=str)
+    # Extra flags
+    parser.add_argument("--current_process_rate", type=str)
+    parser.add_argument("--process_rate_name", type=str)
+    parser.add_argument("--num_outputs", type=int)
+    parser.add_argument("--threshold", type=float)
+    args = parser.parse_args()
     set_seed(args.seed)
 
     config_path = Path(args.config).resolve()
@@ -77,7 +92,7 @@ def main():
     if not all(
         [
             os.path.exists(
-                f"{args.output_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{time_step}"
+                f"{args.data_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{time_step}"
                 f"_to_process.nc"
             )
             for time_step in list_of_times
@@ -85,7 +100,7 @@ def main():
     ) and not all(
         [
             os.path.exists(
-                f"{args.output_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{time_step}"
+                f"{args.data_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{time_step}"
                 f"_to_save.nc"
             )
             for time_step in list_of_times
@@ -93,7 +108,7 @@ def main():
     ):
         data_X = xr.open_mfdataset(
             (
-                f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+                f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
                 f"NWP_LAM_{dom}{args.date}*Z.nc"
             ),
             combine='by_coords',
@@ -114,12 +129,12 @@ def main():
         for time_point in data_X.time.values:
             if os.path.exists(
                 (
-                    f"{args.output_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}"
+                    f"{args.data_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}"
                     f"_{pd.Timestamp(time_point).strftime('%Y%m%d_%H%M%S')}_to_process.nc"
                 )
             ) and os.path.exists(
                 (
-                    f"{args.output_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}"
+                    f"{args.data_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}"
                     f"_{pd.Timestamp(time_point).strftime('%Y%m%d_%H%M%S')}_to_save.nc"
                 )
             ):
@@ -132,7 +147,7 @@ def main():
                 ds = data_X.sel(time=time_point)
                 print(f"Selected time: {ds.time.values}")
                 filename_output_data = (
-                    f"{args.output_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}"
+                    f"{args.data_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}"
                     f"_{pd.Timestamp(time_point).strftime('%Y%m%d_%H%M%S')}"
                 )
                 qx = [var for var in ["qc", "qr", "qi", "qs", "qg", "qh"] if var in variables]

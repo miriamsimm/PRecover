@@ -42,7 +42,7 @@ plt.rcParams.update(
     }
 )
 
-process_rate_names = {
+PROCESS_RATE_NAMES = {
     "d_qr_ac":      "QR_AC",
     "d_qr_acc":     "QR_ACC",
     "d_qnc_sc":     "QNC_SC",
@@ -131,7 +131,7 @@ def get_ticks(boundaries):
 def vertical_profiles(args):  # TODO: make this as store true flag
     """ Plot mean vertical profiles of ICON model output vs ML prediction.
 
-    Intermediate results are saved to a .npz file so interrupted runs can be
+    Intermediate results are saved to a .npz file so that interrupted runs can be
     resumed. With the "--plotting_only" flag, the computation can be skipped and
     loaded directly from an existing .npz file (if available).
 
@@ -243,7 +243,7 @@ def vertical_profiles(args):  # TODO: make this as store true flag
             avg_pred[i, :], heights[:, 0], ".-", color=cm_colors[i], markersize=3, linewidth=1.5
         )
         ax[i].set_xlabel(
-            rf"{process_rate_names[process_rate]} / "
+            rf"{PROCESS_RATE_NAMES[process_rate]} / "
             rf"${{\mathrm{{kg}}\,\mathrm{{kg}}^{{-1}}\,(600\,\mathrm{{s}})^{{-1}}}}$"
         )
         if i % cols == 0:
@@ -567,7 +567,7 @@ def spatial_distribution(args):
         ]
         cbar_3.set_ticks(ticks=diff_boundaries[::2], labels=ticks_diff)
         cbar_2.set_label(
-            rf"{process_rate_names[process_rate]} / $\mathrm{{kg}}\,\mathrm{{kg}}^{{-1}}\,(600\,\mathrm{{s}})^{{-1}}$"
+            rf"{PROCESS_RATE_NAMES[process_rate]} / $\mathrm{{kg}}\,\mathrm{{kg}}^{{-1}}\,(600\,\mathrm{{s}})^{{-1}}$"
         )
         cbar_3.set_label("Normalized difference")
 

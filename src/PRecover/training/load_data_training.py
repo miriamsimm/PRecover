@@ -5,6 +5,7 @@
 # Reads ICON NetCDF output → filters grid points → writes one .nc file per process rate and date #
 # ---------------------------------------------------------------------------------------------- #
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ from dask_mpi import initialize
 from mpi4py import MPI
 import numpy as np
 import xarray as xr
-from PRecover.utils import get_args, set_seed
+from PRecover.utils import set_seed
 
 comm = MPI.COMM_WORLD
 rank = comm.Get_rank()
@@ -33,7 +34,24 @@ def preprocess(x, height_bounds, selected_variables):
 
 
 def main():
-    args = get_args()
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--model_task", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--sample_fraction", type=float)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--date", type=str)
+    parser.add_argument("--domain", type=str, default="icond2")
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--icon_input_path", type=str)
+    parser.add_argument("--config", type=str)
+    # Extra flags
+    parser.add_argument("--current_process_rate", type=str)
+    parser.add_argument("--threshold", type=float)
+    args = parser.parse_args()
     set_seed(args.seed)
 
     if (
@@ -55,14 +73,27 @@ def main():
     else:
         params = params[args.current_process_rate]
 
-    if args.integration_mode == "acc":
-        variables = (
-            params["input_variables"]
-            + [f"{var}_prev" for var in params["variables_previous_timestep"]]
-            + [args.current_process_rate]
-        )
-    elif args.integration_mode == "inst":
-        variables = params["input_variables"] + [args.current_process_rate]
+    if args.model_task == "recalculation":
+        if args.process_rate == "d_qr_rf":
+            variables = params["input_variables"] + ["rho"]
+        elif args.process_rate == "d_qr_melt":
+            variables = params["input_variables"] + ["qni", "qi"]
+        elif args.process_rate == "d_qi_dep":
+            variables = params["input_variables"] + ["qns", "qs", "qng", "qg", "qnh", "qh"]
+        else:
+            variables = params["input_variables"]
+        input_variables = variables
+        variables = input_variables + [args.process_rate]
+    else:
+        input_variables = params["input_variables"]
+        if args.integration_mode == "acc":
+            variables = (
+                input_variables
+                + [f"{var}_prev" for var in params["variables_previous_timestep"]]
+                + [args.current_process_rate]
+            )
+        elif args.integration_mode == "inst":
+            variables = input_variables + [args.current_process_rate]
 
     level_bound = params.get("level_bound", 0)
     if args.domain == "mosaic":
@@ -72,12 +103,12 @@ def main():
 
     data_X = xr.open_mfdataset(
         (
-            f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+            f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
             f"NWP_LAM_{dom}_{args.date}*Z.nc"
         ),
         combine='by_coords',
         preprocess=lambda x: preprocess(
-            x, height_bounds=height_bounds, selected_variables=params["input_variables"]
+            x, height_bounds=height_bounds, selected_variables=input_variables
         ),
         data_vars='minimal',
         coords='minimal',
@@ -87,7 +118,7 @@ def main():
     )
     data_y = xr.open_mfdataset(
         (
-            f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+            f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
             f"NWP_LAM_{dom}_{args.date}*_rates.nc"
         ),
         combine='by_coords',
@@ -128,7 +159,7 @@ def main():
 
     # Apply time-bounds filter (all dates except dates of case studies)
     if args.date not in ("20180307", "20200903"):
-        config_bounds_path = Path(args.config).parent / "config_bounds.json"  # TODO: is this correct?
+        config_bounds_path = Path(args.config).parent / "config_bounds.json"
         with open(config_bounds_path, "r") as f:
             config_bounds = json.load(f)
         time_bounds_list = config_bounds[args.date]
@@ -184,12 +215,12 @@ def main():
 
     data = xr.concat([data_dict[f"{partition_index}"] for partition_index in range(num_partitions)], dim="index")
     data.to_netcdf(
-        f"{args.output_path}/{args.process_rate}_{args.date}_{args.integration_mode}_{args.timestep}.nc",
+        f"{args.data_path}/{args.process_rate}_{args.date}_{args.integration_mode}_{args.timestep}.nc",
         engine="netcdf4"
     )
 
     print(
-        f"Saved dataset: {args.output_path}/{args.process_rate}_{args.date}_{args.integration_mode}_{args.timestep}.nc"
+        f"Saved dataset: {args.data_path}/{args.process_rate}_{args.date}_{args.integration_mode}_{args.timestep}.nc"
     )
 
 

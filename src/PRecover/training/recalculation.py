@@ -6,7 +6,7 @@
 # the process rates in the ICON output.                                                                             #
 # ----------------------------------------------------------------------------------------------------------------- #
 
-
+import argparse
 import json
 import os
 from pathlib import Path
@@ -23,7 +23,7 @@ from sklearn.metrics import (
     root_mean_squared_error,
 )
 import xarray as xr
-from utils import get_args, transform_features, preprocessing
+from PRecover.utils import set_seed
 
 plt.rcParams["ytick.major.pad"] = 10
 plt.rcParams["xtick.major.pad"] = 10
@@ -93,6 +93,7 @@ constants = {
     "t_mult_max": 270.0,
     "t_mult_opt": 268.0,
     "alpha_spacefilling": 0.01,
+    "d_v": 2.22e-5,
 }
 
 cloud = {
@@ -256,7 +257,7 @@ def snow_melting(qs, qns, t, rho):
     melt_h = mlt * constants["k_t"] * (t - constants["t_3"])
     melt_v = (
         mlt
-        * d
+        * constants["d_v"]
         * constants["l_wd"]
         / constants["r_d"]
         * (e_a / t - constants["e_3"] / constants["t_3"])
@@ -305,7 +306,7 @@ def graupel_melting(qg, qng, t, rho):
     melt_h = mlt * constants["k_t"] * (t - constants["t_3"])
     melt_v = (
         mlt
-        * d
+        * constants["d_v"]
         * constants["l_wd"]
         / constants["r_d"]
         * (e_a / t - constants["e_3"] / constants["t_3"])
@@ -338,7 +339,7 @@ def hail_melting(qh, qnh, t, rho):
     melt_h = mlt * constants["k_t"] * (t - constants["t_3"])
     melt_v = (
         mlt
-        * d
+        * constants["d_v"]
         * constants["l_wd"]
         / constants["r_d"]
         * (e_a / t - constants["e_3"] / constants["t_3"])
@@ -1009,7 +1010,7 @@ def scatter_plot(args, y_true, y_pred):
         pass
     ax.set_title(f"{process_rate_names[args.process_rate]}")
     plt.savefig(
-        f"{args.plot_dir}/{args.process_rate}_scatter_plot.png",
+        f"{args.plot_path}/{args.process_rate}_scatter_plot.png",
         dpi=300,
         bbox_inches="tight",
     )
@@ -1018,84 +1019,79 @@ def scatter_plot(args, y_true, y_pred):
 
 
 def main():
-    args = get_args()
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--model_task", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--sample_size", type=float)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--plot_path", type=str)
+    parser.add_argument("--config", type=str)
+    args = parser.parse_args()
+    set_seed(args.seed)
 
     with open("config.json", "r") as f:
         params = json.load(f)
     params = params[args.process_rate]
     variables = params["input_variables"]
 
-    filename = f"{args.input_dir}/preprocessed_datasets/evaluation/{args.process_rate}_combined_evaluation.npz"
-    # TODO is the filename correct? (probably not)
-    if args.process_rate not in ["d_qr_rf", "d_qi_dep"]:
+    filename = (
+        f"{args.output_path}/preprocessed_datasets/recalculation/"
+        f"{args.process_rate}_{args.integration_mode}_{args.timestep}.npz"
+    )
+    config_path = Path(args.config).resolve()
+    with open(config_path, "r") as f:
+        params = json.load(f)
+    params = params[args.process_rate]
+    if args.process_rate == "d_qr_rf":
+        variables = params["input_variables"] + ["rho"]
+    elif args.process_rate == "d_qr_melt":
+        variables = params["input_variables"] + ["qni", "qi"]
+    elif args.process_rate == "d_qi_dep":
+        variables = params["input_variables"] + ["qns", "qs", "qng", "qg", "qnh", "qh"]
+    else:
+        variables = params["input_variables"]
+    variables += [args.process_rate]
+
+    date_list = ["20230121", "20230223", "20230325", "20230423", "20230522", "20230623", "20230723"]
+    if not os.path.exists(filename) and all(
+        os.path.exists(
+            f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+        )
+        for date in date_list
+    ):
+        data = pd.concat(
+            [
+                xr.open_dataset(
+                    f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+                )
+                .to_dataframe()
+                .reset_index(drop=True)[variables]
+                for date in date_list
+            ],
+        ).to_numpy()
+        sampling_indices = np.random.choice(
+            len(data[:, -1]), size=int(args.sample_size), replace=False
+        )
+        data = data[sampling_indices]
+        np.savez(filename, features=data[:, :-1], labels=data[:, -1])
+        X = data[:, :-1]
+        y = data[:, -1]
+    elif os.path.exists(filename) and all(
+        os.path.exists(
+            f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+        )
+        for date in date_list
+    ):
         data = np.load(filename)
         X = data["features"]
         y = data["labels"]
         data.close()
-        X = transform_features(
-            args, X, variables, model_task="classification", direction="apply_inverse"
-        )
-    else:
-        config_path = Path(args.config).resolve()
-        with open(config_path, "r") as f:
-            params = json.load(f)
-        params = params[args.process_rate]
-        if args.process_rate == "d_qr_rf":
-            variables = params["input_variables"] + ["rho"]
-        else:
-            variables = params["input_variables"] + ["qns", "qs", "qng", "qg", "qnh", "qh"]
-        variables += [args.process_rate]
-        args.threshold = params["threshold"]
-        _, _, _, _, _, _, _ = preprocessing(
-            args,
-            variables=variables,
-            dataset="training",
-            dates=["20220216", "20220415", "20220616", "20220819", "20221018", "20221216"],
-            num_samples=args.sample_size,
-            process_rate=f"{args.process_rate}_recalculation",
-            model_task="recalculation",
-        )
-        date_list = ["20230121", "20230223", "20230325", "20230423", "20230522", "20230623", "20230723"]
-        if not os.path.exists(filename) and all(
-            os.path.exists(
-                f"{args.data_path}/{args.model_task}/{args.process_rate}_recalculation_"
-                f"{date}_{args.integration_mode}_{args.timestep}.nc"
-            )
-            for date in date_list
-        ):
-            data = pd.concat(
-                [
-                    xr.open_dataset(
-                        f"{args.data_path}/{args.model_task}/{args.process_rate}_recalculation_"
-                        f"{date}_{args.integration_mode}_{args.timestep}.nc"
-                    )
-                    .to_dataframe()
-                    .reset_index(drop=True)[variables]
-                    for date in date_list
-                ],
-            ).to_numpy()
-            sampling_indices = np.random.choice(
-                len(data[:, -1]), size=int(1e7), replace=False
-            )
-            data = data[sampling_indices]
-
-            data[:, :-1] = transform_features(
-                args, data[:, :-1], variables, direction="apply", process_rate=f"{args.process_rate}_recalculation",
-            )
-            np.savez(filename, features=data[:, :-1], labels=data[:, -1])
-            X = data[:, :-1]
-            y = data[:, -1]
-        elif os.path.exists(filename) and all(
-            os.path.exists(
-                f"{args.data_path}/{args.model_task}/{args.process_rate}_recalculation_"
-                f"{date}_{args.integration_mode}_{args.timestep}.nc"
-            )
-            for date in date_list
-        ):
-            data = np.load(filename)
-            X = data["features"]
-            y = data["labels"]
-            data.close()
 
     print(
         f"True values: mean = {y.mean()}, min = {y.min()}, max = {y.max()}, number of non-zero values = {(y > 0).sum()}"

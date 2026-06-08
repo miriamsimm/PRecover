@@ -31,7 +31,6 @@ def pdf_plot(args, y_true, y_pred):
     """ Plot histograms of true and predicted values on a logarithmic scale.
     """
 
-    # os.makedirs(f"{args.output_path}/plots/{args.model_task}", exist_ok=True)  TODO: do I need this? Check paths
     plt.figure(figsize=(fig_width, fig_height), layout='constrained')
     plt.hist(
         y_true, 100, log=True, histtype="step",
@@ -44,7 +43,7 @@ def pdf_plot(args, y_true, y_pred):
     plt.legend(loc="best")
     plt.title(f"{args.process_rate_name}")
     plt.savefig(
-        f"{args.output_path}/plots/{args.model_task}/{args.process_rate}_pdf_plot.pdf",
+        f"{args.plot_path}/{args.process_rate}_pdf_plot.pdf",
         dpi=300, bbox_inches="tight"
     )
     plt.clf()
@@ -55,7 +54,6 @@ def scatter_plot(args, y_true, y_pred):
     """ Scatter plot of true vs predicted values with a 1-1 reference line and logarithmic axes.
     """
 
-    # os.makedirs(f"{args.output_path}/plots/{args.model_task}", exist_ok=True)  TODO: do I need this? Check paths
     _, ax = plt.subplots(figsize=(fig_height, fig_height), layout="constrained")
     ax.set_aspect("equal")
     ax.scatter(y_true, y_pred, s=0.5, color=cm_colors[2])
@@ -79,7 +77,7 @@ def scatter_plot(args, y_true, y_pred):
         pass
     ax.set_title(f"{args.process_rate_name}")
     plt.savefig(
-        f"{args.output_path}/plots/{args.model_task}/{args.current_process_rate}_scatter_plot.png",
+        f"{args.plot_path}/{args.current_process_rate}_scatter_plot.png",
         dpi=300, bbox_inches="tight"
     )
     plt.clf()
@@ -90,7 +88,6 @@ def hexbin_scatter_plot(args, y_true, y_pred):
     """" Hexbin scatter plot of true vs predicted values with a 1-1 reference line and logarithmic axes.
     """
 
-    # os.makedirs(f"{args.output_path}/plots/{args.model_task}", exist_ok=True)  TODO: do I need this? Check paths
     try:
         fig, ax = plt.subplots(figsize=(fig_height, fig_height), layout='constrained')
 
@@ -121,7 +118,7 @@ def hexbin_scatter_plot(args, y_true, y_pred):
         ax.yaxis.set_major_locator(mpl.ticker.LogLocator(base=10.0, numticks=4))
         ax.set_title(f"{args.process_rate_name}")
         plt.savefig(
-            f"{args.output_path}/plots/{args.model_task}/{args.process_rate}_hexbin_plot.png",
+            f"{args.plot_path}/{args.process_rate}_hexbin_plot.png",
             dpi=300, bbox_inches="tight"
         )
         plt.clf()
@@ -134,7 +131,6 @@ def confusion_matrix_plot(args, y_true, y_pred):
     """ Confusion matrix plot for classification tasks, showing the counts of true vs predicted classes.
     """
 
-    # os.makedirs(f"{args.output_path}/plots/classification", exist_ok=True)  TODO: do I need this? Check paths
     cmatrix = confusion_matrix(y_true, y_pred)
     disp = ConfusionMatrixDisplay(
         cmatrix, display_labels=[i for i in range(args.num_outputs)]
@@ -145,7 +141,7 @@ def confusion_matrix_plot(args, y_true, y_pred):
     ax.set_xlabel("Predicted label")
     ax.set_ylabel("True label")
     plt.savefig(
-        f"{args.output_path}/plots/{args.model_task}/{args.process_rate}_confmat.pdf",
+        f"{args.plot_path}/{args.process_rate}_confmat.pdf",
         dpi=300, bbox_inches="tight"
     )
     plt.clf()

@@ -1,87 +1,80 @@
 #!/bin/bash
+
+#=====================================================================================
+# Before running this script: set the variables and settings marked with INSERT below.
+# Alternative options are commented out. In some cases, we included our own settings 
+# for reference. Please check if any other settings need to be modified for your case.
+# All path must be adjusted for your HPC system. Please do not hesitate to ask in 
+# case of problems or questions.
+#=====================================================================================
+
 set -e
 echo $! 
 
-#================================================================================
+#=====================================================================================
 # Settings
-#================================================================================
+#=====================================================================================
 MODEL_TASK="evaluation"
-TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
-INTEGRATION_MODE="inst" # "inst"
-TRANSFORM="log"
-SCALING_METHOD="minmax" # "z", "maxabs"
-SAMPLE_SIZE=1e7
-PREDICTION_INTERVALS="True"
-METHOD="cqr" # "cqr", "scp"
-CQR_MODEL="nn"
-SEED=42
+TIMESTEP="10min"  # INSERT: set the ICON output time step ("1min", "10min", "30min")
+INTEGRATION_MODE="inst"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
+TRANSFORM="log"  # INSERT (optional): set the transformation applied to the process rates (only tested option is "log")
+SCALING_METHOD="minmax"  # INSERT (optional): set the scaling method applied to the features ("minmax", "z", "maxabs")
+SAMPLE_SIZE=1e7  # INSERT (optional): set the number of samples to use for training dataset
+METHOD="cqr"  # INSERT: set the method for uncertainty quantification ("cqr", "scp")
+CQR_MODEL="nn"  # INSERT (optional): set the model for conformalized quantile regression (only tested option is "nn")
+SEED=42  # INSERT (optional): set the random seed for reproducibility
 
 USE_OLD_MODELS="--use_old_models"  # TODO: remove later
 
-PROCESS_RATES="d_qr_ac" #  d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
-DOMAIN="icond2" # "mosaic" "icepop"
+#=====================================================================================
+# The names of the process rates correspond to the names used in the manuscript in 
+# lowercase with a prefix "d_". For process rates that can take positive and negative
+# values (Table B5), we train two models predicting only the positive (negative)
+# values. This is indicated by a suffix "_pos" ("_neg").
+# Note that the heterogeneous ice nucleation rate (QI\_HET) is named "d_qi_homhet".
+#=====================================================================================
+PROCESS_RATES="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep"
 
-# TODO: remove settings everywhere before publishing
-EMAIL=miriam.simm@kit.edu
-ACCOUNT=hk-project-test-p0027053
-CPU_PARTITION=cpuonly
-GPU_PARTITION=accelerated
-LARGE_PARTITION=large
-N_TASKS_PER_NODE=76
-CPU_PER_TASK=1
-SET_MEM=497500mb
-BEGIN=now
+# Settings for HoreKa HPC system at KIT
+EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
+ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+CPU_PARTITION=cpuonly  # INSERT: set the CPU partition
+LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
+N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
+CPU_PER_TASK=1  # INSERT: set the number of CPUs per task
+BEGIN=now  # INSERT (optional): set when the job should begin
 
-USE_LSDF=True # only for HoreKa system at KIT
-USE_GPU=True
-ASSIGN_ACCOUNT=True
+USE_LSDF=True  # specific setting for HoreKa system at KIT, set to False if not using LSDF storage
+ASSIGN_ACCOUNT=True  # INSERT: set to True if the account should be assigned for job submission 
 
-CUDA_VERSION="devel/cuda/12.4" # e.g. cuda/12.4
-MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14" # e.g. intel/2025.1_llvm openmpi/5.0 numlib/mkl/2025.1 
-VENV="${HOME}/Jupyter_Modules_2025/bin/activate" # Path to virtual environment with all required packages
+# INSERT: set the CUDA version and modules required for your system, e.g. for HoreKa system at KIT:
+CUDA_VERSION="devel/cuda/12.4"
+MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
+VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
-RUNTIME_LOAD_DATA="00:20:00" 
+# INSERT: set the job runtimes (adjust based on the expected runtime and available resources)
 RUNTIME_EVALUATION="00:20:00"
 
-#================================================================================
+OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
+
+#=====================================================================================
 # Directories
-#================================================================================
-CONFIG="../configs/config.json"
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis" # Output workspace
-if [[ $DOMAIN = "icepop" ]]; then
-    DATES="20180307"
-	ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop"
-    OUTPUT_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}_${DOMAIN}" # Directory where the results will be stored
-elif [[ $DOMAIN = "mosaic" ]]; then
-	DATES="20200903"
-    ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/mosaic"
-	OUTPUT_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}_${DOMAIN}" # Directory where the results will be stored
-else
-    DATES="20230121 20230223 20230325 20230423 20230522 20230623 20230723"
-	if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
-		ICON_INPUT_WS="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
-	else
-		ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-icon_output"
-	fi
-    OUTPUT_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}" # Directory where the results will be stored
-fi
+#=====================================================================================
+OUTPUT_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}" # Directory where the results will be stored
 
 if [ "$USE_LSDF" = "True" ]; then # only for HoreKa system at KIT
 	USE_LSDF="#SBATCH --constraint=LSDF"
 else
 	USE_LSDF=""
 fi
-if [[ "$USE_GPU" != "True" && "$USE_GPU" != "False" ]]; then
-	echo "Error: USE_GPU must be set to 'True' or 'False'."
-	exit 1
-fi
 if [ "$ASSIGN_ACCOUNT" = "True" ]; then
 	ASSIGN_ACCOUNT="#SBATCH --account=${ACCOUNT}"
 else
 	ASSIGN_ACCOUNT=""
 fi
-if [ ! -d "$ICON_INPUT_WS" ]; then
-	echo "Error: Workspace $ICON_INPUT_WS not found."
+if [ ! -d "$ICON_INPUT_PATH" ]; then
+	echo "Error: Workspace $ICON_INPUT_PATH not found."
 	exit 1
 fi
 if [ ! -d $OUTPUT_PATH ]; then
@@ -93,20 +86,20 @@ if [ ! -d $OUTPUT_PATH ]; then
 	fi
 fi
 
-DATA_PATH="${OUTPUT_PATH}/datasets/$MODEL_TASK" # Workspace for generated datasets
-SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
-TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
+CONFIG="../configs"
+CONFIG_PATH="${OUTPUT_PATH}/configs" # Directory for configuration files
+DATA_PATH="${OUTPUT_PATH}/datasets/classification" # Workspace for generated datasets
+MODEL_PATH="${OUTPUT_PATH}/saved_models/${MODEL_TASK}" # Directory for trained models
 PLOT_PATH="${OUTPUT_PATH}/plots/${MODEL_TASK}" # Directory for plots # TODO: remove if not needed?
 RESULTS_PATH="${OUTPUT_PATH}/results/${MODEL_TASK}" # Directory for results
+SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
+TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
 
-if [ ! -d $DATA_PATH ]; then
-	mkdir -p $DATA_PATH
+if [ ! -d $CONFIG_PATH ]; then
+	mkdir -p $CONFIG_PATH
 fi
-if [ ! -d $SLURM_PATH ]; then
-	mkdir -p $SLURM_PATH
-fi
-if [ ! -d $TMP_PATH ]; then
-	mkdir -p $TMP_PATH
+if [ ! -d $MODEL_PATH ]; then
+	mkdir -p $MODEL_PATH
 fi
 if [ ! -d $PLOT_PATH ]; then
 	mkdir -p $PLOT_PATH
@@ -114,13 +107,18 @@ fi
 if [ ! -d $RESULTS_PATH ]; then
 	mkdir -p $RESULTS_PATH
 fi
+if [ ! -d $SLURM_PATH ]; then
+	mkdir -p $SLURM_PATH
+fi
+if [ ! -d $TMP_PATH ]; then
+	mkdir -p $TMP_PATH
+fi
 
-#================================================================================
+#=====================================================================================
 # Functions
-#================================================================================
+#=====================================================================================
 script_name=$(basename -- "$0")
 cp "${script_name}" $OUTPUT_PATH
-cp "${CONFIG}" $OUTPUT_PATH
 
 get_job_status() {
 	local job="$1"
@@ -169,16 +167,20 @@ wait_for_jobs() {
 	echo "$current_date_time: All jobs have finished."
 }
 
-#================================================================================
+#=====================================================================================
 # Run all tasks
-#================================================================================
+#=====================================================================================
 log_file="${SLURM_PATH}/log_${script_name%.*}.txt"
 
+echo "Running script: $0: Evaluation."
+echo "Log file: $log_file"
+echo " "
 echo "Script started at $(date)" | tee "$log_file"
 echo "Script name: $script_name" | tee -a "$log_file"
 echo " " | tee -a "$log_file"
-echo "Using workspace $ICON_INPUT_WS for ICON input data." | tee -a "$log_file"
-echo "Using workspace $OUTPUT_PATH for output." | tee -a "$log_file"
+echo "Using ICON input path $ICON_INPUT_PATH for ICON input data." | tee -a "$log_file"
+echo "Using data path $DATA_PATH for data." | tee -a "$log_file"
+echo "Using output path $OUTPUT_PATH for output." | tee -a "$log_file"
 echo " " | tee -a "$log_file"
 echo "Settings:" | tee -a "$log_file"
 echo "  MODEL_TASK: $MODEL_TASK" | tee -a "$log_file"
@@ -190,89 +192,16 @@ echo " " | tee -a "$log_file"
 run_scripts() {
 local PROCESS_RATE=$1
 
-#================================================================================
-# Data generation
-#================================================================================
-echo "Running scripts for process rate: $PROCESS_RATE"
-declare -a all_jobs_load_data=()
-for DATE in $DATES; do
-	if [ ! -e "${DATA_PATH}/${PROCESS_RATE}_${DATE}_${INTEGRATION_MODE}_${TIMESTEP}.nc" ]; then
-        if [[ ${PROCESS_RATE} = "d_qi_homhet" ]] || [[ ${PROCESS_RATE} = "d_qr_melt" ]] || [[ ${PROCESS_RATE} = "d_qx_riming" ]] || [[ ${PROCESS_RATE} = "d_qc_rime_s" ]] || [[ ${PROCESS_RATE} = "d_qr_rime_s" ]]; then
-			PARTITION=$LARGE_PARTITION
-		else 
-			PARTITION=$CPU_PARTITION
-		fi
-		script_name="${MODEL_TASK}_${PROCESS_RATE}_${DATE}_load_data.sh"
-		script_path="${TMP_PATH}/${script_name}"
-
-		echo "Generating data for ${PROCESS_RATE}, ${DATE}..."
-		cat > "$script_path" <<-EOF_data
-		#!/bin/bash 
-		#SBATCH --job-name="${INTEGRATION_MODE}_${TIMESTEP}_load_data_${PROCESS_RATE}_${DATE}_${MODEL_TASK}"
-		#SBATCH --time=${RUNTIME_LOAD_DATA}
-		#SBATCH --nodes=1
-		#SBATCH --ntasks-per-node=${N_TASKS_PER_NODE}
-		#SBATCH --cpus-per-task=${CPU_PER_TASK}
-		#SBATCH --begin=${BEGIN}
-		${ASSIGN_ACCOUNT}
-		#SBATCH --partition=${PARTITION}
-		${USE_LSDF}
-		#SBATCH --output=${SLURM_PATH}/%x_out.txt
-		#SBATCH --mail-type=FAIL
-		#SBATCH --mail-user=${EMAIL}
-
-		module load ${CUDA_VERSION} ${MODULES}
-		source ${VENV}
-
-		export OMPI_MCA_coll_hcoll_enable=0
-		export PYTHONUNBUFFERED=TRUE
-
-		mpirun -np ${N_TASKS_PER_NODE} -report-bindings python -m PRecover.training.load_data_training \
-        --seed="${SEED}" \
-        --process_rate="${PROCESS_RATE}" \
-        --domain="${DOMAIN}" \
-        --date="${DATE}" \
-        --data_path="${ICON_INPUT_WS}" \
-		--output_path="${DATA_PATH}" \
-		--config="${CONFIG}" \
-		--model_task="classification" \
-		--integration_mode="${INTEGRATION_MODE}" \
-		--timestep="${TIMESTEP}" \
-		--sample_fraction="0.8"
-
-		EOF_data
-
-		chmod +x "$script_path"
-		job=$(sbatch --parsable "$script_path")
-		all_jobs_load_data+=("$job")
-		echo "Submitted batch job $job for date ${DATE}."
-	else
-		echo "Data for ${PROCESS_RATE}, ${DATE} already exists. Skipping data generation."
-	fi
-done
-
-wait_for_jobs 60 "${all_jobs_load_data[@]}"
-echo "End of data generation loop."
-echo " "
-
-#================================================================================
+#=====================================================================================
 # Evaluation
-#================================================================================
+#=====================================================================================
 declare -a all_jobs_evaluation=()
-echo "Using GPU: $USE_GPU" | tee -a "$log_file"
-if [ "$USE_GPU" = "True" ]; then
-	PARTITION=$GPU_PARTITION
-	GPU="#SBATCH --gres=gpu:1"
-	MEM="#SBATCH --mem=${SET_MEM}"
-else
-	PARTITION=$CPU_PARTITION
-	GPU=""
-	MEM=""
-fi
-# TODO: check if this is still needed
 if [[ ${PROCESS_RATE} = "d_qi_homhet" ]]; then
 	PARTITION=$LARGE_PARTITION
+else
+	PARTITION=$CPU_PARTITION
 fi
+
 script_name="${PROCESS_RATE}_evaluation.sh"
 script_path="${TMP_PATH}/${script_name}"
 
@@ -282,16 +211,14 @@ cat > "$script_path" <<-EOF_evaluation
 #SBATCH --job-name="evaluation_${PROCESS_RATE}"
 #SBATCH --time=${RUNTIME_EVALUATION}
 #SBATCH --nodes=1
-${GPU}
 #SBATCH --ntasks-per-node=${N_TASKS_PER_NODE}
 #SBATCH --cpus-per-task=${CPU_PER_TASK}
-${MEM}
 #SBATCH --begin=${BEGIN}
 ${ASSIGN_ACCOUNT}
 #SBATCH --partition=${PARTITION}
 ${USE_LSDF}
 #SBATCH --output=${SLURM_PATH}/%x_%j_out.txt
-#SBATCH --mail-type="END,FAIL,REQUEUE,COMPLETED"
+#SBATCH --mail-type=${NOTIFICATIONS}
 #SBATCH --mail-user=${EMAIL}
 
 module load ${CUDA_VERSION} ${MODULES}
@@ -301,21 +228,23 @@ export OMPI_MCA_coll_hcoll_enable=0
 export PYTHONUNBUFFERED=TRUE
 
 python -m PRecover.training.combined_evaluation \
---seed="${SEED}" \
---process_rate="${PROCESS_RATE}" \
---domain="${DOMAIN}" \
---data_path="${OUTPUT_PATH}/datasets" \
---output_path="${OUTPUT_PATH}" \
---config="${CONFIG}" \
 --model_task="${MODEL_TASK}" \
---integration_mode="${INTEGRATION_MODE}" \
 --timestep="${TIMESTEP}" \
+--integration_mode="${INTEGRATION_MODE}" \
+--transform="${TRANSFORM}" \
 --scaling_method="${SCALING_METHOD}" \
 --sample_size="${SAMPLE_SIZE}" \
---transform="${TRANSFORM}" \
---prediction_intervals="${PREDICTION_INTERVALS}" \
 --method="${METHOD}" \
 --cqr_model="${CQR_MODEL}" \
+--seed="${SEED}" \
+--process_rate="${PROCESS_RATE}" \
+--config_path=${CONFIG_PATH} \
+--data_path="${DATA_PATH}" \
+--model_path="${MODEL_PATH}" \
+--output_path="${OUTPUT_PATH}" \
+--plot_path="${PLOT_PATH}" \
+--results_path="${RESULTS_PATH}" \
+--config=${CONFIG} \
 ${USE_OLD_MODELS}
 
 EOF_evaluation

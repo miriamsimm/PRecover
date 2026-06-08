@@ -1,67 +1,93 @@
 #!/bin/bash
+
+#=====================================================================================
+# Before running this script: set the variables and settings marked with INSERT below.
+# Alternative options are commented out. In some cases, we included our own settings 
+# for reference. Please check if any other settings need to be modified for your case.
+# All path must be adjusted for your HPC system. Please do not hesitate to ask in 
+# case of problems or questions.
+#=====================================================================================
+
 set -e
 echo $! 
 
-# TODO: add results_path for results -> needed for prediction plots
-
-#================================================================================
+#=====================================================================================
 # Settings
-#================================================================================
+#=====================================================================================
 MODEL_TASK="prediction"
-INTEGRATION_MODE="inst" # "acc"
-TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
-TRANSFORM="log"
-SCALING_METHOD="minmax" # "z", "maxabs"
-SEED=42
-# PREDICTION_INTERVALS="False"
-PROCESS_RATES="d_qr_ac d_qr_acc d_qr_evap d_qr_rf d_qr_melt d_qx_riming"
-DATE="20230623" # "20180307" for ICEPOP, "20200903" for MOSAiC
-DOMAIN="icond2" # "mosaic" "icepop"
+TIMESTEP="10min"  # INSERT: set the ICON output time step ("1min", "2min", "5min", "10min", "30min", "60min")
+INTEGRATION_MODE="inst"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
+TRANSFORM="log"  # INSERT (optional): set the transformation applied to the process rates (only tested option is "log")
+SCALING_METHOD="minmax"  # INSERT (optional): set the scaling method applied to the features ("minmax", "z", "maxabs")
+PREDICTION_INTERVALS="False"  # INSERT (optional): set to "True" to enable prediction intervals
+SEED=42  # INSERT (optional): set the random seed for reproducibility
+
+#=====================================================================================
+# The names of the process rates correspond to the names used in the manuscript in 
+# lowercase with a prefix "d_". For process rates that can take positive and negative
+# values (Table B5), we train two models predicting only the positive (negative)
+# values. This is indicated by a suffix "_pos" ("_neg").
+# Note that the heterogeneous ice nucleation rate (QI\_HET) is named "d_qi_homhet".
+#=====================================================================================
+DATE="20230623"  # INSERT: set the date of the ICON output you want to use for prediction.
+# If you want to use case study data: "20180307" for ICEPOP, "20200903" for MOSAiC
+
+PROCESS_RATES="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep"
+DOMAIN="icond2"  # INSERT: set the domain of the ICON output according to the data you want to use for prediction.
+# If you want to use case study data: "icepop" for ICEPOP, "mosaic" for MOSAiC
 
 # Option to skip parts of the workflow
-SKIP_LOAD_DATA="True" # TODO: add option later
+SKIP_LOAD_DATA="True"
+# Option to recreate the results
+REFRESH_RESULTS="False"
 
-EMAIL=miriam.simm@kit.edu
-NOTIFICATIONS="END,FAIL,REQUEUE"
-ACCOUNT=hk-project-test-p0027053
-CPU_PARTITION=large
-GPU_PARTITION=accelerated
-LARGE_PARTITION=large
-N_TASKS_PER_NODE=76
-CPU_PER_TASK=1
-SET_MEM=497500mb
-BEGIN=now
+# Settings for HoreKa HPC system at KIT
+EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
+ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+CPU_PARTITION=large  # INSERT: set the CPU partition
+GPU_PARTITION=accelerated  # INSERT: set the GPU partition
+LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
+N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
+CPU_PER_TASK=1  # INSERT: set the number of CPUs per task
+SET_MEM=497500mb  # INSERT: set the memory per node (for HoreKa system with 512 GB per node, adjust for other systems)
+BEGIN=now  # INSERT (optional): set when the job should begin
 
-USE_LSDF=True # only for HoreKa system at KIT
-USE_GPU=False
-ASSIGN_ACCOUNT=True
+USE_LSDF=True  # specific setting for HoreKa system at KIT, set to False if not using LSDF storage
+USE_GPU=True  # INSERT: set to True if GPU should be used for training (only for NNs)
+ASSIGN_ACCOUNT=True  # INSERT: set to True if the account should be assigned for job submission 
 
-CUDA_VERSION="devel/cuda/12.4" # e.g. cuda/12.4
-MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14" # e.g. intel/2025.1_llvm openmpi/5.0 numlib/mkl/2025.1 
-VENV="${HOME}/Jupyter_Modules_2025/bin/activate" # Path to virtual environment with all required packages
+# INSERT: set the CUDA version and modules required for your system, e.g. for HoreKa system at KIT:
+CUDA_VERSION="devel/cuda/12.4"
+MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
+VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
+# INSERT: set the job runtimes (adjust based on the expected runtime and available resources)
 RUNTIME_LOAD_DATA="12:00:00"
 RUNTIME_PREDICTION="04:00:00"
 
-#================================================================================
-# Directories
-#================================================================================
-CONFIG="../configs/config.json"
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis" # Output workspace
+# INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
+# If you want to use case study data, set the ICON_INPUT_PATH accordingly
+
+
 if [[ $DOMAIN = "icepop" ]]; then
-	ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop"
-    OUTPUT_PATH="${OUTPUT_WS}/prediction/${INTEGRATION_MODE}_${TIMESTEP}_${DOMAIN}_${DATE}" # Directory where the results will be stored
+	ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop"
 elif [[ $DOMAIN = "mosaic" ]]; then
-    ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/mosaic"
-	OUTPUT_PATH="${OUTPUT_WS}/prediction/${INTEGRATION_MODE}_${TIMESTEP}_${DOMAIN}_${DATE}" # Directory where the results will be stored
+    ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/mosaic"
 else
 	if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
-		ICON_INPUT_WS="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
+		ICON_INPUT_PATH="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
 	else
-		ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-icon_output"
+		ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-icon_output"
 	fi
-    OUTPUT_PATH="${OUTPUT_WS}/prediction/${INTEGRATION_MODE}_${TIMESTEP}_${DOMAIN}_${DATE}" # Directory where the results will be stored
 fi
+
+OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
+
+#=====================================================================================
+# Directories
+#=====================================================================================
+OUTPUT_PATH="${OUTPUT_WS}/prediction/${INTEGRATION_MODE}_${TIMESTEP}_${DOMAIN}_${DATE}" # Directory where the results will be stored
 
 if [ "$USE_LSDF" = "True" ]; then # only for HoreKa system at KIT
 	USE_LSDF="#SBATCH --constraint=LSDF"
@@ -77,8 +103,8 @@ if [ "$ASSIGN_ACCOUNT" = "True" ]; then
 else
 	ASSIGN_ACCOUNT=""
 fi
-if [ ! -d "$ICON_INPUT_WS" ]; then
-	echo "Error: Workspace $ICON_INPUT_WS not found."
+if [ ! -d "$ICON_INPUT_PATH" ]; then
+	echo "Error: Workspace $ICON_INPUT_PATH not found."
 	exit 1
 fi
 if [ ! -d $OUTPUT_PATH ]; then
@@ -90,15 +116,28 @@ if [ ! -d $OUTPUT_PATH ]; then
 	fi
 fi
 
-# TODO: check which of these are needed
-DATA_PATH="${OUTPUT_PATH}/datasets" # Workspace for generated datasets
+TRAINING_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}" # Directory with training results
+
+
+CONFIG="../configs"
+CONFIG_PATH="${TRAINING_PATH}/configs" # Directory for configuration files
+DATA_PATH="${OUTPUT_PATH}/data" # Directory for generated datasets
+PLOT_PATH="${OUTPUT_PATH}/plots" # Directory for plots
+PREDICTION_PATH="${OUTPUT_PATH}/prediction" # Directory for results
 SLURM_PATH="${OUTPUT_PATH}/slurm_files" # Directory for slurm files
 TMP_PATH="${OUTPUT_PATH}/tmp" # Directory for temporary files
-PLOT_PATH="${OUTPUT_PATH}/plots" # Directory for plots
-RESULTS_PATH="${OUTPUT_PATH}/results" # Directory for results
 
+if [ ! -d $CONFIG_PATH ]; then
+	mkdir -p $CONFIG_PATH
+fi
 if [ ! -d $DATA_PATH ]; then
 	mkdir -p $DATA_PATH
+fi
+if [ ! -d $PLOT_PATH ]; then
+	mkdir -p $PLOT_PATH
+fi
+if [ ! -d $PREDICTION_PATH ]; then
+	mkdir -p $PREDICTION_PATH
 fi
 if [ ! -d $SLURM_PATH ]; then
 	mkdir -p $SLURM_PATH
@@ -106,19 +145,12 @@ fi
 if [ ! -d $TMP_PATH ]; then
 	mkdir -p $TMP_PATH
 fi
-if [ ! -d $PLOT_PATH ]; then
-	mkdir -p $PLOT_PATH
-fi
-if [ ! -d $RESULTS_PATH ]; then
-	mkdir -p $RESULTS_PATH
-fi
 
-#================================================================================
+#=====================================================================================
 # Functions
-#================================================================================
+#=====================================================================================
 script_name=$(basename -- "$0")
 cp "${script_name}" "$OUTPUT_PATH"
-cp "$CONFIG" "$OUTPUT_PATH"
 
 get_job_status() {
 	local job="$1"
@@ -166,16 +198,19 @@ wait_for_jobs() {
 	done
 	echo "$current_date_time: All jobs have finished."
 }
-#================================================================================
+#=====================================================================================
 # Run all tasks
-#================================================================================
+#=====================================================================================
 log_file="${SLURM_PATH}/log_${script_name%.*}.txt"
 
+echo "Running script: $0: Prediction."
+echo "Log file: $log_file"
+echo " "
 echo "Script started at $(date)" | tee "$log_file"
 echo "Script name: $script_name" | tee -a "$log_file"
 echo " " | tee -a "$log_file"
-echo "Using workspace $ICON_INPUT_WS for ICON input data." | tee -a "$log_file"
-echo "Using workspace $OUTPUT_PATH for output." | tee -a "$log_file"
+echo "Using ICON input path $ICON_INPUT_PATH for ICON input data." | tee -a "$log_file"
+echo "Using output path $OUTPUT_PATH for output." | tee -a "$log_file"
 echo " " | tee -a "$log_file"
 echo "Settings:" | tee -a "$log_file"
 echo "  MODEL_TASK: $MODEL_TASK" | tee -a "$log_file"
@@ -186,17 +221,18 @@ echo " " | tee -a "$log_file"
 
 run_scripts() {
 local DATE=$1
+echo "Running scripts for date: $DATE"
 
-#================================================================================
+#=====================================================================================
 # Preprocessing
-#================================================================================
+#=====================================================================================
 declare -a all_jobs_load_data=()
 if [ "$SKIP_LOAD_DATA" != "True" ]; then
 	for PROCESS_RATE in $PROCESS_RATES; do
 		script_name="${PROCESS_RATE}_${DATE}_load_data.sh"
 		script_path="${TMP_PATH}/${script_name}"
 
-		echo "Load data for ${PROCESS_RATE}, ${DATE} ..."
+		echo "Generating data for ${PROCESS_RATE}, ${DATE} ..."
 		cat > "$script_path" <<-EOF_load_data
 		#!/bin/bash
 		#SBATCH --job-name=load_data_prediction_${PROCESS_RATE}_${DATE}
@@ -219,15 +255,15 @@ if [ "$SKIP_LOAD_DATA" != "True" ]; then
 		export PYTHONUNBUFFERED=TRUE
 
 		mpirun -np ${N_TASKS_PER_NODE} -report-bindings python -m PRecover.prediction.load_data_prediction \
-        --seed="${SEED}" \
-        --process_rate="${PROCESS_RATE}" \
-        --domain="${DOMAIN}" \
-		--date="${DATE}" \
-        --data_path="${ICON_INPUT_WS}" \
-		--output_path="${DATA_PATH}" \
-		--config="${CONFIG}" \
-		--integration_mode="${INTEGRATION_MODE}" \
 		--timestep="${TIMESTEP}" \
+		--integration_mode="${INTEGRATION_MODE}" \
+		--seed="${SEED}" \
+		--date="${DATE}" \
+        --domain="${DOMAIN}" \
+        --process_rate="${PROCESS_RATE}" \
+        --icon_input_path="${ICON_INPUT_PATH}" \
+		--data_path="${DATA_PATH}" \
+		--config="${CONFIG}" \
 
 		EOF_load_data
 
@@ -242,9 +278,9 @@ wait_for_jobs 60 "${all_jobs_load_data[@]}"
 echo "End of data generation loop."
 echo " "
 
-#================================================================================
+#=====================================================================================
 # Prediction
-#================================================================================
+#=====================================================================================
 declare -a all_jobs_prediction=()
 if [ "$USE_GPU" = "True" ]; then
 	PARTITION=$GPU_PARTITION
@@ -284,19 +320,24 @@ for PROCESS_RATE in $PROCESS_RATES; do
 	export PYTHONUNBUFFERED=TRUE
 
 	python -m PRecover.prediction.prediction \
-    --seed="${SEED}" \
-    --process_rate="${PROCESS_RATE}" \
-    --domain="${DOMAIN}" \
-    --date="${DATE}" \
-    --data_path="${DATA_PATH}" \
-	--output_path="${OUTPUT_PATH}" \
-    --config="${CONFIG}" \
 	--model_task="${MODEL_TASK}" \
-	--integration_mode="${INTEGRATION_MODE}" \
     --timestep="${TIMESTEP}" \
+	--integration_mode="${INTEGRATION_MODE}" \
     --transform="${TRANSFORM}" \
 	--scaling_method="${SCALING_METHOD}" \
-	
+    --seed="${SEED}" \
+    --date="${DATE}" \
+    --domain="${DOMAIN}" \
+    --process_rate="${PROCESS_RATE}" \
+	--prediction_intervals="${PREDICTION_INTERVALS}" \
+	--config_path="${CONFIG_PATH}" \
+    --data_path="${DATA_PATH}" \
+	--output_path="${OUTPUT_PATH}" \
+	--prediction_path="${PREDICTION_PATH}" \
+	--training_path="${TRAINING_PATH}" \
+    --config="${CONFIG}" \
+    --refresh_results="${REFRESH_RESULTS}"
+
 	EOF_prediction
 
 	chmod +x "$script_path"

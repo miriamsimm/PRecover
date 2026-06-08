@@ -6,6 +6,7 @@
 #   → optionally:  evaluates conformal prediction intervals (CQR or SCP) #
 # ---------------------------------------------------------------------- #
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 from PRecover.utils import (
-    compute_metrics, get_args, histograms, ml_prediction, set_seed, transform_features, cqr_prediction
+    compute_metrics, histograms, ml_prediction, set_seed, transform_features, cqr_prediction
 )
 from PRecover.training.plot_training import hexbin_scatter_plot
 from ConformalMPR.utils import (
@@ -37,7 +38,32 @@ def main():
     Note: The script assumes that the preprocessed .nc files for the evaluation dates already exist.
     """
 
-    args = get_args()
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--model_task", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--transform", type=str)
+    parser.add_argument("--scaling_method", type=str)
+    parser.add_argument("--sample_size", type=float)
+    parser.add_argument("--method", type=str)
+    parser.add_argument("--cqr_model", type=str, default="nn")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--config_path", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--model_path", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--plot_path", type=str)
+    parser.add_argument("--results_path", type=str)
+    parser.add_argument("--config", type=str)
+    # Extra flags
+    parser.add_argument("--process_rate_name", type=str)
+    parser.add_argument("--num_outputs", type=int)
+    parser.add_argument("--threshold", type=float)
+    parser.add_argument("--use_old_models", action='store_true')
+    args = parser.parse_args()
     set_seed(args.seed)
 
     config_path = Path(args.config).resolve()
@@ -58,28 +84,21 @@ def main():
 
     # ----------Load and preprocess data---------- #
     eval_dir = f"{args.output_path}/preprocessed_data/evaluation"
-
-    filename = f"{eval_dir}/{args.process_rate}_combined_evaluation.npz"
     os.makedirs(eval_dir, exist_ok=True)
+    filename = f"{eval_dir}/{args.process_rate}_combined_evaluation.npz"
 
-    if args.domain == "mosaic":
-        date_list = ["20200903"]
-    elif args.domain == "icepop":
-        date_list = ["20180307"]
-    else:
-        date_list = ["20230121", "20230223", "20230325", "20230423", "20230522", "20230623", "20230723"]
+    date_list = ["20230121", "20230223", "20230325", "20230423", "20230522", "20230623", "20230723"]
 
     if not os.path.exists(filename) and all(
         os.path.exists(
-            f"{args.data_path}/{args.model_task}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+            f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
         )
         for date in date_list
     ):
         data = pd.concat(
             [
                 xr.open_dataset(
-                    f"{args.data_path}/{args.model_task}/"
-                    f"{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+                    f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
                 )
                 .to_dataframe()
                 .reset_index(drop=True)[variables]
@@ -123,7 +142,7 @@ def main():
 
     elif os.path.exists(filename) and all(
         os.path.exists(
-            f"{args.data_path}/{args.model_task}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+            f"{args.data_path}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
         )
         for date in date_list
     ):
@@ -176,7 +195,6 @@ def main():
 
     # ----------Regression step---------- #
     args.num_outputs = 1
-    eps = 1 if args.process_rate in ["d_qnc_sc", "d_qnr_sc"] else 1e-13
 
     if params["num_classes"] == 2:
         X_pos = transform_features(
@@ -185,7 +203,7 @@ def main():
         y_pred_pos = ml_prediction(
             args, X_pos, model_task="regression", model_type=params["regressor"]
         )
-        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation", eps=eps)
+        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation")
         hexbin_scatter_plot(args, y_pos, y_pred_pos)
         y_pred_final = np.concatenate((np.zeros(len(df_0)), y_pred_pos), axis=0)
         y_true_final = np.concatenate((df_0["true_values"].to_numpy(), y_pos), axis=0)
@@ -207,8 +225,8 @@ def main():
             args, X_neg, model_task="regression", model_type=params["regressor"],
             process_rate=args.process_rate + "_neg"
         )
-        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation_pos", eps=eps)
-        compute_metrics(args, y_neg, y_pred_neg, filename_prefix="regression_evaluation_neg", eps=eps)
+        compute_metrics(args, y_pos, y_pred_pos, filename_prefix="regression_evaluation_pos")
+        compute_metrics(args, y_neg, y_pred_neg, filename_prefix="regression_evaluation_neg")
         hexbin_scatter_plot(args, y_pos, y_pred_pos)
         hexbin_scatter_plot(args, y_neg, y_pred_neg)
         y_pred_final = np.concatenate((y_pred_neg, np.zeros(len(df_0)), y_pred_pos), axis=0)
@@ -287,7 +305,7 @@ def main():
         true_values, lower_rounded, upper_rounded, return_values=True
     )
     suffix = args.method if args.method == "scp" else f"cqr_{args.cqr_model}"
-    cp_filename = f"{args.output_path}/evaluation/combined_evaluation_{suffix}.txt"  # TODO: check if filename is correct
+    cp_filename = f"{args.results_path}/{args.process_rate}_combined_evaluation_{suffix}.txt"
     open_mode = "a" if os.path.exists(cp_filename) else "w"
 
     with open(cp_filename, open_mode) as f:  # TODO: different than in original, important for tables!
@@ -295,7 +313,7 @@ def main():
     plot_intervals(
         true_values, predicted_values, lower, upper,
         path=(
-            f"{args.output_path}/plots/{args.model_task}/"
+            f"{args.plot_path}/"
             f"{args.process_rate}_{args.method}_intervals_{suffix}.pdf"
         ),  # TODO: or use plot_path
         process_rate=args.process_rate, method=args.method
@@ -303,7 +321,7 @@ def main():
     plot_intervals(
         true_values, predicted_values, lower_rounded, upper_rounded,
         path=(
-            f"{args.output_path}/plots/{args.model_task}/"
+            f"{args.plot_path}/"
             f"{args.process_rate}_{args.method}_intervals_rounded_{suffix}.pdf"
         ),
         process_rate=args.process_rate, method=args.method
@@ -311,7 +329,7 @@ def main():
     binned_residuals(
         true_values, predicted_values, n_bins=20,
         path=(
-            f"{args.output_path}/plots/{args.model_task}/"
+            f"{args.plot_path}/"
             f"{args.process_rate}_{args.method}_binned_residuals_masked_{suffix}.pdf"
         ),
         process_rate=args.process_rate, method=args.method
@@ -319,7 +337,7 @@ def main():
     binned_PICP_NMPIW(
         true_values, lower, upper, lower_rounded, upper_rounded, n_bins=20,
         path=(
-            f"{args.output_path}/plots/{args.model_task}/"
+            f"{args.plot_path}/"
             f"{args.process_rate}_{args.method}_binned_coverage_rounded_{suffix}.pdf"
         ),
         process_rate=args.process_rate, method=args.method

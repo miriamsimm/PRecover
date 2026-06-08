@@ -1,10 +1,19 @@
 #!/bin/bash
+
+#=====================================================================================
+# Before running this scipt: set the variables and settings marked with INSERT below.
+# Alternative options are commented out. In some cases, we included our own settings 
+# for reference. Please check if any other settings need to be modified for your case.
+# All path must be adjusted for your HPC system. Please do not hesitate to ask in 
+# case of problems or questions.
+#=====================================================================================
+
 set -e
 echo $! 
 
-#================================================================================
+#=====================================================================================
 # Settings
-#================================================================================
+#=====================================================================================
 PLOT_TYPE="vertical_profiles" # "vertical_profiles", "spatial_distribution"
 INTEGRATION_MODE="inst" # "acc"
 TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
@@ -30,9 +39,9 @@ VENV="${HOME}/Jupyter_Modules_2025/bin/activate" # Path to virtual environment w
 
 RUNTIME="01:00:00"
 
-#================================================================================
+#=====================================================================================
 # Directories
-#================================================================================
+#=====================================================================================
 OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis" # Output workspace
 OUTPUT_PATH="/home/hk-project-aci/pz4990/MPR_recovery/outputs"
 CONFIG_PATH="/home/hk-project-aci/pz4990/MPR_recovery/configs/config.json"
@@ -89,16 +98,16 @@ if [ ! -d $TMP_PATH ]; then
 	mkdir -p $TMP_PATH
 fi
 
-#================================================================================
+#=====================================================================================
 # Functions
-#================================================================================
+#=====================================================================================
 script_name=$(basename -- "$0")
 cp "${script_name}" "$PREDICTION_PATH"
 cp "configs/config.json" "$PREDICTION_PATH"
 
-#================================================================================
+#=====================================================================================
 # Run all tasks
-#================================================================================
+#=====================================================================================
 log_file="${SLURM_PATH}/log_${script_name%.*}.txt"
 
 echo "Script started at $(date)" | tee "$log_file"

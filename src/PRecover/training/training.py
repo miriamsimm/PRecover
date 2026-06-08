@@ -5,6 +5,7 @@
 # Loads preprocessed data → reads hyperparameters from config → trains model → evaluates on the test set #
 # ------------------------------------------------------------------------------------------------------ #
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -13,11 +14,35 @@ import torch
 import yaml
 from PRecover.models import NN, RF, XGB, BaselineModel
 from PRecover.training.plot_training import confusion_matrix_plot, hexbin_scatter_plot, pdf_plot, scatter_plot
-from PRecover.utils import compute_metrics, get_args, preprocessing, set_seed
+from PRecover.utils import compute_metrics, preprocessing, set_seed
 
 
 def main():
-    args = get_args()
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--model", type=str)
+    parser.add_argument("--model_task", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--transform", type=str)
+    parser.add_argument("--scaling_method", type=str)
+    parser.add_argument("--sample_size", type=float)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--config_path", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--model_path", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--plot_path", type=str)
+    parser.add_argument("--results_path", type=str)
+    parser.add_argument("--config", type=str)
+    # Extra flags
+    parser.add_argument("--current_process_rate", type=str)
+    parser.add_argument("--process_rate_name", type=str)
+    parser.add_argument("--num_outputs", type=int)
+    parser.add_argument("--threshold", type=float)
+    args = parser.parse_args()
     set_seed(args.seed)
 
     if (
@@ -50,7 +75,7 @@ def main():
         variables = params["input_variables"] + [args.current_process_rate]
 
     with open(
-        f"{args.output_path}/configs/config_{args.process_rate}.yml", "r"
+        f"{args.config_path}/config_{args.process_rate}.yml", "r"
     ) as f:
         model_params = yaml.safe_load(f)
     model_params = model_params[args.model_task][args.model]
@@ -115,7 +140,7 @@ def main():
             num_variables=X_train.shape[1],
             device=device,
         )
-        model_path = f"{args.output_path}/saved_models/{args.model_task}/{args.model}_{args.process_rate}.pt"
+        model_path = f"{args.model_path}/{args.model}_{args.process_rate}.pt"
     elif args.model == "rf":
         model = RF(
             args,
@@ -126,7 +151,7 @@ def main():
             max_features=model_params["hyperparameters"]["max_features"],
             max_samples=model_params["hyperparameters"]["max_samples"],
         )
-        model_path = f"{args.output_path}/saved_models/{args.model_task}/{args.model}_{args.process_rate}"
+        model_path = f"{args.model_path}/{args.model}_{args.process_rate}.pt"
     elif args.model == "xgb":
         model = XGB(
             args,
@@ -140,7 +165,7 @@ def main():
             reg_alpha=model_params["hyperparameters"]["reg_alpha"],
             reg_lambda=model_params["hyperparameters"]["reg_lambda"],
         )
-        model_path = f"{args.output_path}/saved_models/{args.model_task}/{args.model}_{args.process_rate}"
+        model_path = f"{args.model_path}/{args.model}_{args.process_rate}.pt"
 
     if os.path.exists(model_path):
         model.load()

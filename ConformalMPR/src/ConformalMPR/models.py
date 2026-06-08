@@ -49,7 +49,8 @@ class QNN(torch.nn.Module):
 class QuantileNN:
     def __init__(
         self, args, num_variables, num_nodes=256, num_layers=3, num_outputs=2, learning_rate=0.001, weight_decay=1e-6,
-        batch_size=256, loss_function=quantile_loss, device="cpu", quantiles=[0.05, 0.95], process_rate=None
+        batch_size=256, loss_function=quantile_loss, device="cpu", quantiles=[0.05, 0.95], model_task=None,
+        process_rate=None
     ):
         self.process_rate = args.process_rate if process_rate is None else process_rate
         self.model_path = args.model_path

@@ -1,81 +1,97 @@
 #!/bin/bash
+
+#=====================================================================================
+# Before running this script: set all variables and settings marked with INSERT below.
+# Alternative options are commented out. In some cases, we included our own settings 
+# for reference. Please check if any other settings need to be modified for your case.
+# All path must be adjusted for your HPC system. Please do not hesitate to ask in 
+# case of problems or questions.
+#=====================================================================================
+
 set -e
 echo $! 
 
-#================================================================================
+#=====================================================================================
 # Settings
-#================================================================================
-MODELS=("xgb") #  "xgb" "nn") # models to train and tune
-MODEL_TASK="regression" # "regression" # "evaluation"
-TIMESTEP="10min" # "1min", "2min", "5min", "10min", "30min", "60min"
-INTEGRATION_MODE="inst" # "acc"
-TRANSFORM="log"
-SCALING_METHOD="minmax" # "z", "maxabs"
-SAMPLE_SIZE=1e7
-DATASET_SPLIT=0.2 # 0.8 for 80% training, 20% testing
-SAMPLE_FRACTION=0.05
-SEED=42 # random seed for reproducibility
+#=====================================================================================
+MODELS=("rf")  # INSERT: set the model architecture to train ("rf", "nn", "xgb")
+MODEL_TASK="regression"  # INSERT: set the task for which the models are trained ("classification", "regression")
+TIMESTEP="10min"  # INSERT: set the ICON output time step ("1min", "2min", "5min", "10min", "30min", "60min")
+INTEGRATION_MODE="inst"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
+TRANSFORM="log"  # INSERT (optional): set the transformation applied to the process rates (only tested option is "log")
+SCALING_METHOD="minmax"  # INSERT (optional): set the scaling method applied to the features ("minmax", "z", "maxabs")
+SAMPLE_SIZE=1e7  # INSERT (optional): set the number of samples to use for training dataset
+DATASET_SPLIT=0.2  # INSERT (optional): set the dataset split ratio (0.8 for 80% training, 20% testing)
+SAMPLE_FRACTION=0.05  # INSERT (optional): set the fraction of samples to use
+SEED=42  # INSERT (optional): set the random seed for reproducibility
 
-# TODO: option for re-training and re-tuning
-# TODO: option for prediction intervals -> maybe re-use conformal prediction repo?
-# TODO: combine this with work on previous runscript
-
-# The names of the process rates correspond to the names used in the manuscript in lowercase with a prefix "d_".
-# For process rates that can take positive and negative values (Table B5), we train two models predicting only the 
-# positive (negative) values. This is indicated by a suffix "_pos" ("_neg").
+#=====================================================================================
+# The names of the process rates correspond to the names used in the manuscript in 
+# lowercase with a prefix "d_". For process rates that can take positive and negative
+# values (Table B5), we train two models predicting only the positive (negative)
+# values. This is indicated by a suffix "_pos" ("_neg").
 # Note that the heterogeneous ice nucleation rate (QI\_HET) is named "d_qi_homhet".
+#=====================================================================================
 
-
+# List of all the dates in the training, validation and test set:
 DATES="20220117 20220216 20220315 20220415 20220519 20220616 20220717 20220819 20220916 20221018 20221117 20221216 20230121 20230223 20230325 20230423 20230522 20230623 20230723"
-ALL_PROCESS_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
-ALL_PROCESS_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep_pos d_qi_dep_neg d_qs_dep_pos d_qs_dep_neg d_qg_dep_pos d_qg_dep_neg d_qh_dep_pos d_qh_dep_neg"
-WIND_RATES="d_qi_hom d_qi_homhet d_qc_melt d_qi_hom_wind d_qi_homhet_wind d_qc_melt_wind"
-AVGERAGE_RATES="d_qr_ac_avg d_qr_acc_avg d_qr_evap_avg"
-THRESHOLD_RATES="d_qr_ac_thr d_qr_acc_thr d_qr_evap_thr"
+DOMAIN="icond2"  # INSERT: set the domain for which the models are trained (only "ICON_D2" for training)
+
+# List of selected process rates (main text) for classification and regression:
 SELECTED_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep"
 SELECTED_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep_pos d_qi_dep_neg"
+# List of all process rates (classification models):
+ALL_PROCESS_RATES_CLASSIFICATION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep d_qs_dep d_qg_dep d_qh_dep"
+# List of all process rates (regression models, pos and neg separately for the rates that can take positive and negative values):
+ALL_PROCESS_RATES_REGRESSION="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qsgh_evap d_qc_melt d_qr_melt d_qi_hom d_qi_homhet d_qr_rf d_qi_rf d_qg_rf d_qh_rf d_qc_rime_i d_qc_rime_s d_qc_rime_gh d_qr_rime_i d_qr_rime_s d_qr_rime_gh d_qx_riming d_qi_dep_pos d_qi_dep_neg d_qs_dep_pos d_qs_dep_neg d_qg_dep_pos d_qg_dep_neg d_qh_dep_pos d_qh_dep_neg"
+# Special cases (appendix):
+WIND_RATES="d_qi_hom d_qi_homhet d_qc_melt d_qi_hom_wind d_qi_homhet_wind d_qc_melt_wind"
+AVERAGE_RATES="d_qr_ac_avg d_qr_acc_avg d_qr_evap_avg"
+THRESHOLD_RATES="d_qr_ac_thr d_qr_acc_thr d_qr_evap_thr"
 
-PROCESS_RATES_CLASSIFICATION=$ALL_PROCESS_RATES_CLASSIFICATION
-PROCESS_RATES_REGRESSION="d_qx_riming" # $ALL_PROCESS_RATES_REGRESSION
-if [ "$MODEL_TASK" = "classification" ]; then
-	PROCESS_RATES="$PROCESS_RATES_CLASSIFICATION"
-elif [ "$MODEL_TASK" = "regression" ]; then
-	PROCESS_RATES="$PROCESS_RATES_REGRESSION"
-fi
 
-# Settings for HoreKa HPC system at KIT # TODO: change email and account
-EMAIL=miriam.simm@kit.edu
-NOTIFICATIONS="END,FAIL,REQUEUE"
-ACCOUNT=hk-project-test-p0027053
-CPU_PARTITION=large
-GPU_PARTITION=accelerated
-LARGE_PARTITION=large
-N_TASKS_PER_NODE=76
-CPU_PER_TASK=1
-SET_MEM=497500mb
-BEGIN=now
+PROCESS_RATES_CLASSIFICATION=$SELECTED_RATES_CLASSIFICATION  # INSERT: set the process rate(s) for which classification models are trained
+PROCESS_RATES_REGRESSION="d_qr_ac"  # TODO: change back
 
-USE_LSDF=True
-USE_GPU=True
-ASSIGN_ACCOUNT=True
+# $SELECTED_RATES_REGRESSION  # INSERT: set the process rate(s) for which regression models are trained
 
+# Settings for HoreKa HPC system at KIT
+EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
+ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+CPU_PARTITION=large  # INSERT: set the CPU partition
+GPU_PARTITION=accelerated  # INSERT: set the GPU partition
+LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
+N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
+CPU_PER_TASK=1  # INSERT: set the number of CPUs per task
+SET_MEM=497500mb  # INSERT: set the memory per node (for HoreKa system with 512 GB per node, adjust for other systems)
+BEGIN=now  # INSERT (optional): set when the job should begin
+
+USE_LSDF=True  # specific setting for HoreKa system at KIT, set to False if not using LSDF storage
+USE_GPU=True  # INSERT: set to True if GPU should be used for training (only for NNs)
+ASSIGN_ACCOUNT=True  # INSERT: set to True if the account should be assigned for job submission 
+
+# INSERT: set the CUDA version and modules required for your system, e.g. for HoreKa system at KIT:
 CUDA_VERSION="devel/cuda/12.4"
-MODULE="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
+MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
-CONFIG="../configs/config.json"
-if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
-	ICON_INPUT_WS="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
-else
-	ICON_INPUT_WS="/hkfs/work/workspace/scratch/pz4990-icon_output"
-fi
-# ICON_INPUT_WS="" # Workspace where ICON output is stored
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis" # Output workspace
-# DATA_PATH="/hkfs/work/workspace/scratch/pz4990-input_data_$MODEL_TASK" # Workspace for generated datasets
+# INSERT: set the job runtimes (adjust based on the expected runtime and available resources)
+RUNTIME_LOAD_DATA="02:00:00"
+# all other jobs runtimes are set individually
 
-#================================================================================
+# INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
+if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
+	ICON_INPUT_PATH="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
+else
+	ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-icon_output"
+fi
+# ICON_INPUT_PATH="" # Workspace where ICON output is stored
+OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
+
+#=====================================================================================
 # Directories
-#================================================================================
+#=====================================================================================
 OUTPUT_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}" # Directory where the results will be stored
 
 if [ "$USE_LSDF" = "True" ]; then # only for HoreKa system at KIT
@@ -92,8 +108,8 @@ if [ "$ASSIGN_ACCOUNT" = "True" ]; then
 else
 	ASSIGN_ACCOUNT=""
 fi
-if [ ! -d "$ICON_INPUT_WS" ]; then
-	echo "Error: Workspace $ICON_INPUT_WS not found."
+if [ ! -d "$ICON_INPUT_PATH" ]; then
+	echo "Error: Workspace $ICON_INPUT_PATH not found."
 	exit 1
 fi
 if [ ! -d $OUTPUT_PATH ]; then
@@ -105,36 +121,24 @@ if [ ! -d $OUTPUT_PATH ]; then
 	fi
 fi
 
-DATA_PATH="${OUTPUT_PATH}/datasets/$MODEL_TASK" # Workspace for generated datasets
-SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
-PREPROCESSING_PATH="${OUTPUT_PATH}/preprocessed_data/${MODEL_TASK}" # Directory for preprocessed data
-TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
-MODEL_PATH="${OUTPUT_PATH}/saved_models/${MODEL_TASK}" # Directory for trained models
-TUNING_PATH="${OUTPUT_PATH}/tuning/${MODEL_TASK}" # Directory for tuning results
+CONFIG="../configs"
 CONFIG_PATH="${OUTPUT_PATH}/configs" # Directory for configuration files
+DATA_PATH="${OUTPUT_PATH}/datasets/$MODEL_TASK" # Directory for generated datasets
+MODEL_PATH="${OUTPUT_PATH}/saved_models/${MODEL_TASK}" # Directory for trained models
 PLOT_PATH="${OUTPUT_PATH}/plots/${MODEL_TASK}" # Directory for plots
 RESULTS_PATH="${OUTPUT_PATH}/results/${MODEL_TASK}" # Directory for results
+SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
+TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
+TUNING_PATH="${OUTPUT_PATH}/hyperparameter_tuning/${MODEL_TASK}" # Directory for tuning results
 
+if [ ! -d $CONFIG_PATH ]; then
+	mkdir -p $CONFIG_PATH
+fi
 if [ ! -d $DATA_PATH ]; then
 	mkdir -p $DATA_PATH
 fi
-if [ ! -d $SLURM_PATH ]; then
-	mkdir -p $SLURM_PATH
-fi
-if [ ! -d $PREPROCESSING_PATH ]; then
-	mkdir -p $PREPROCESSING_PATH
-fi
-if [ ! -d $TMP_PATH ]; then
-	mkdir -p $TMP_PATH
-fi
 if [ ! -d $MODEL_PATH ]; then
 	mkdir -p $MODEL_PATH
-fi
-if [ ! -d $TUNING_PATH ]; then
-	mkdir -p $TUNING_PATH
-fi
-if [ ! -d $CONFIG_PATH ]; then
-	mkdir -p $CONFIG_PATH
 fi
 if [ ! -d $PLOT_PATH ]; then
 	mkdir -p $PLOT_PATH
@@ -142,13 +146,27 @@ fi
 if [ ! -d $RESULTS_PATH ]; then
 	mkdir -p $RESULTS_PATH
 fi
+if [ ! -d $SLURM_PATH ]; then
+	mkdir -p $SLURM_PATH
+fi
+if [ ! -d $TMP_PATH ]; then
+	mkdir -p $TMP_PATH
+fi
+if [ ! -d $TUNING_PATH ]; then
+	mkdir -p $TUNING_PATH
+fi
 
-#================================================================================
+if [ "$MODEL_TASK" = "classification" ]; then
+	PROCESS_RATES="$PROCESS_RATES_CLASSIFICATION"
+elif [ "$MODEL_TASK" = "regression" ]; then
+	PROCESS_RATES="$PROCESS_RATES_REGRESSION"
+fi
+
+#=====================================================================================
 # Functions
-#================================================================================
+#=====================================================================================
 script_name=$(basename -- "$0")
 cp "${script_name}" $OUTPUT_PATH
-cp "${CONFIG}" $OUTPUT_PATH 
 
 get_job_status() {
 	local job="$1"
@@ -179,7 +197,6 @@ print(mean, median, num, num_all)
 }
 
 # Manual job dependencies and resubmissions
-# TODO: check if resubmission works for finish_tuning -> seems to work, double check
 wait_for_jobs() {
 	local sleep_time="${1:-600}"
 	local max_iterations="${2:-0}"
@@ -302,16 +319,21 @@ wait_for_jobs() {
 	echo "$current_date_time: All jobs have finished."
 }
 
-#================================================================================
+#=====================================================================================
 # Run all tasks
-#================================================================================
+#=====================================================================================
 log_file="${SLURM_PATH}/log_${script_name%.*}.txt"
 
+echo "Running script: $0: Training."
+echo "Log file: $log_file"
+echo " "
 echo "Script started at $(date)" | tee "$log_file"
 echo "Script name: $script_name" | tee -a "$log_file"
+echo "Script path: $0" | tee -a "$log_file"
 echo " " | tee -a "$log_file"
-echo "Using workspace $ICON_INPUT_WS for ICON input data." | tee -a "$log_file"
-echo "Using workspace $OUTPUT_PATH for output." | tee -a "$log_file"
+echo "Using ICON input path $ICON_INPUT_PATH for ICON input data." | tee -a "$log_file"
+echo "Using data path $DATA_PATH for data." | tee -a "$log_file"
+echo "Using output path $OUTPUT_PATH for output." | tee -a "$log_file"
 echo " " | tee -a "$log_file"
 echo "Settings:" | tee -a "$log_file"
 echo "  MODEL_TASK: $MODEL_TASK" | tee -a "$log_file"
@@ -320,9 +342,9 @@ echo "  TIMESTEP: $TIMESTEP" | tee -a "$log_file"
 echo "  PROCESS_RATES: $PROCESS_RATES" | tee -a "$log_file"
 echo " " | tee -a "$log_file"
 
-#================================================================================
+#=====================================================================================
 # Data generation
-#================================================================================
+#=====================================================================================
 declare -A job_to_script
 declare -A job_to_filename
 declare -A job_to_original_id
@@ -338,8 +360,6 @@ for DATE in $DATES; do
 		script_name="${MODEL_TASK}_${PROCESS_RATE}_${DATE}_load_data.sh"
 		script_path="${TMP_PATH}/${script_name}"
 
-        RUNTIME_LOAD_DATA="00:40:00"
-
 		echo "Generating data for ${PROCESS_RATE}, ${DATE}..."
 		cat > "$script_path" <<-EOF_data
 		#!/bin/bash 
@@ -353,26 +373,27 @@ for DATE in $DATES; do
 		#SBATCH --partition=${CPU_PARTITION}
 		${USE_LSDF}
 		#SBATCH --output=${SLURM_PATH}/%x_out.txt
-		#SBATCH --mail-type=FAIL,COMPLETED,TIMEOUT
+		#SBATCH --mail-type=FAIL
 		#SBATCH --mail-user=${EMAIL}
 
-		module load ${CUDA_VERSION} ${MODULE}
+		module load ${CUDA_VERSION} ${MODULES}
 		source ${VENV}
 
 		export OMPI_MCA_coll_hcoll_enable=0
 		export PYTHONUNBUFFERED=TRUE
 
 		mpirun -np ${N_TASKS_PER_NODE} -report-bindings python -m PRecover.training.load_data_training \
-		--seed="${SEED}" \
-		--data_path="${ICON_INPUT_WS}" \
-		--output_path="${DATA_PATH}" \
-		--config=${CONFIG} \
 		--model_task="${MODEL_TASK}" \
-		--integration_mode="${INTEGRATION_MODE}" \
-		--process_rate="${PROCESS_RATE}" \
-		--date="${DATE}" \
 		--timestep="${TIMESTEP}" \
-		--sample_fraction="${SAMPLE_FRACTION}"
+		--integration_mode="${INTEGRATION_MODE}" \
+		--sample_fraction="${SAMPLE_FRACTION}" \
+		--seed="${SEED}" \
+		--date="${DATE}" \
+		--domain="${DOMAIN}" \
+		--process_rate="${PROCESS_RATE}" \
+		--data_path="${DATA_PATH}" \
+		--icon_input_path="${ICON_INPUT_PATH}" \
+		--config=${CONFIG} \
 
 		EOF_data
 
@@ -390,12 +411,11 @@ wait_for_jobs 60 2 "load_data" "${all_jobs_load_data[@]}"
 echo "End of data generation loop."
 echo " "
 
-#================================================================================
+#=====================================================================================
 # Hyperparameter tuning
-#================================================================================
+#=====================================================================================
 declare -a all_jobs_hyperparameter_tuning=()
 for MODEL in "${MODELS[@]}"; do
-	# TODO: removed option for re-tuning for now
 	if [ "$MODEL" = "nn" ]; then
 		PARTITION=$CPU_PARTITION
 		GPU=""
@@ -460,27 +480,30 @@ for MODEL in "${MODELS[@]}"; do
 		#SBATCH --mail-type=FAIL,TIMEOUT
 		#SBATCH --mail-user=${EMAIL}
 
-		module load ${CUDA_VERSION} ${MODULE}
+		module load ${CUDA_VERSION} ${MODULES}
 		source ${VENV}
 
 		export OMPI_MCA_coll_hcoll_enable=0
 		export PYTHONUNBUFFERED=TRUE
 
 		python -m PRecover.training.hyperparameter_tuning \
-		--seed="${SEED}" \
-		--process_rate="${PROCESS_RATE}" \
-		--data_path="${DATA_PATH}" \
-		--output_path="${OUTPUT_PATH}" \
-		--config=${CONFIG} \
+		--model="${MODEL}" \
 		--model_task="${MODEL_TASK}" \
-		--integration_mode="${INTEGRATION_MODE}" \
 		--timestep="${TIMESTEP}" \
+		--integration_mode="${INTEGRATION_MODE}" \
+		--transform="${TRANSFORM}" \
 		--scaling_method="${SCALING_METHOD}" \
 		--sample_size="${SAMPLE_SIZE}" \
-		--transform="${TRANSFORM}" \
-		--model="${MODEL}" \
 		--dataset_split="${DATASET_SPLIT}" \
+		--seed="${SEED}" \
+		--process_rate="${PROCESS_RATE}" \
 		--n_tasks=${N_TASKS_PER_NODE} \
+		--config_path=${CONFIG_PATH} \
+		--data_path="${DATA_PATH}" \
+		--output_path="${OUTPUT_PATH}" \
+		--results_path="${RESULTS_PATH}" \
+		--tuning_path="${TUNING_PATH}" \
+		--config=${CONFIG} \
 		${FINISH_TUNING}
 
 		EOF_hyperparameter_tuning
@@ -499,15 +522,12 @@ wait_for_jobs 600 3 "hyperparameter_tuning" "${all_jobs_hyperparameter_tuning[@]
 echo "End of hyperparameter tuning loop."
 echo " "
 
-#================================================================================
+#=====================================================================================
 # Model training
-#================================================================================
+#=====================================================================================
 declare -a all_jobs_training=()
 for MODEL in "${MODELS[@]}"; do
 	echo "Training $MODEL for ${PROCESS_RATE}..."
-
-	# TODO: removed re-training for now
-
 	if [ "$MODEL" = "nn" ]; then
 		if [ "$USE_GPU" = "True" ]; then
 			PARTITION=$GPU_PARTITION
@@ -550,25 +570,29 @@ for MODEL in "${MODELS[@]}"; do
 	#SBATCH --mail-type=${NOTIFICATIONS}
 	#SBATCH --mail-user=${EMAIL}
 
-	module load ${CUDA_VERSION} ${MODULE}
+	module load ${CUDA_VERSION} ${MODULES}
 	source ${VENV}
 
 	export OMPI_MCA_coll_hcoll_enable=0
 	export PYTHONUNBUFFERED=TRUE
 
 	python -m PRecover.training.training \
-	--seed="${SEED}" \
-	--process_rate="${PROCESS_RATE}" \
-    --data_path="${DATA_PATH}" \
-	--output_path="${OUTPUT_PATH}" \
-	--config=${CONFIG} \
+	--model="${MODEL}" \
 	--model_task="${MODEL_TASK}" \
-	--integration_mode="${INTEGRATION_MODE}" \
 	--timestep="${TIMESTEP}" \
+	--integration_mode="${INTEGRATION_MODE}" \
+	--transform="${TRANSFORM}" \
 	--scaling_method="${SCALING_METHOD}" \
 	--sample_size="${SAMPLE_SIZE}" \
-	--transform="${TRANSFORM}" \
-	--model="${MODEL}" 
+	--seed="${SEED}" \
+	--process_rate="${PROCESS_RATE}" \
+	--config_path=${CONFIG_PATH} \
+	--data_path="${DATA_PATH}" \
+	--model_path="${MODEL_PATH}" \
+	--output_path="${OUTPUT_PATH}" \
+	--plot_path="${PLOT_PATH}" \
+	--results_path="${RESULTS_PATH}" \
+	--config=${CONFIG} \
 
 	EOF_training
 

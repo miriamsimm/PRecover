@@ -44,7 +44,7 @@ MPR_recovery/
 │   └── config_bounds.json     #   Time-selection bounds per training date
 │
 ├── ConformalMPR/              # Sub-package: conformal prediction intervals (CQR / SCP)
-│   |                          # based on ConformalMPR package (https://github.com/miriamsimm/ConformalMPR)
+│   │                          # based on ConformalMPR package (https://github.com/miriamsimm/ConformalMPR)
 │   └── src/ConformalMPR/
 │       ├── losses.py          #   Quantile loss function
 │       ├── models.py          #   Quantile regression model wrappers

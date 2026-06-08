@@ -1,4 +1,13 @@
 #!/bin/bash
+
+#=====================================================================================
+# Before running this scipt: set the variables and settings marked with INSERT below.
+# Alternative options are commented out. In some cases, we included our own settings 
+# for reference. Please check if any other settings need to be modified for your case.
+# All path must be adjusted for your HPC system. Please do not hesitate to ask in 
+# case of problems or questions.
+#=====================================================================================
+
 set -e
 echo $! 
 

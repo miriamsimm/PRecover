@@ -10,7 +10,6 @@
 import copy
 from datetime import datetime
 import os
-from pathlib import Path
 import time
 from cmcrameri import cm
 import joblib
@@ -82,14 +81,16 @@ class NN:
     def __init__(
         self, args,
         num_nodes=256, num_layers=3, learning_rate=0.001, weight_decay=1e-6, batch_size=256, loss="mse",
-        activation_function="relu", num_variables=10, device="cpu", model_task=None, process_rate=None
+        activation_function="relu", num_variables=10, device="cpu", model_task=None, process_rate=None,
+        model_path=None
     ):
         self.process_rate = args.process_rate if process_rate is None else process_rate
         self.model_task = args.model_task if model_task is None else model_task
-        self.output_path = (
-            args.output_path
-            if model_task is None
-            else f"{Path(args.output_path).parents[1]}/{args.integration_mode}_{args.timestep}"
+        self.output_path = args.output_path
+        self.model_path = (
+            f"{self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt"
+            if model_path is None
+            else model_path
         )
         self.transform = args.transform
         self.num_nodes = num_nodes
@@ -334,7 +335,7 @@ class NN:
         self.model = self.build()
         self.model.load_state_dict(
             torch.load(
-                f"{self.output_path}/saved_models/{self.model_task}/nn_{self.process_rate}.pt",
+                self.model_path,
                 weights_only=True,
                 map_location=self.device,
             )
@@ -345,9 +346,9 @@ class NN:
         plot_dir = f"{self.output_path}/saved_models/{self.model_task}/plots"
         os.makedirs(plot_dir, exist_ok=True)
 
-        if args is not None:  # TODO: why is this needed? -> needed to load training history when not training, but maybe can be done more elegantly (is this true?)
+        if args is not None:
             data_file = (
-                f"{args.output_path}/saved_models/{args.model_task}/model_metadata/"
+                f"{args.model_path}/model_metadata/"
                 f"nn_{self.process_rate}_training_history.npz"
             )
             data = np.load(data_file, allow_pickle=True)
@@ -355,7 +356,7 @@ class NN:
             val_losses = data['val_losses']
             train_metrics = data['train_metrics']
             val_metrics = data['val_metrics']
-            process_rate = self.process_rate  # TODO: why is this needed?
+            process_rate = self.process_rate
         else:
             train_losses = self.train_losses
             val_losses = self.val_losses
@@ -390,19 +391,21 @@ class NN:
         plt.clf()
         plt.close()
 
+
 # ---------------Random forest (RF)--------------- #
 class RF:
     def __init__(
         self, args,
         n_estimators=300, max_depth=70, min_samples_split=2, min_samples_leaf=2, max_features=1.0, max_samples=0.75,
-        n_jobs=144, model_task=None, process_rate=None
+        n_jobs=144, model_task=None, process_rate=None, model_path=None
     ):
         self.process_rate = args.process_rate if process_rate is None else process_rate
         self.model_task = args.model_task if model_task is None else model_task
-        self.output_path = (
-            args.output_path
-            if model_task is None
-            else f"{Path(args.output_path).parents[1]}/{args.integration_mode}_{args.timestep}"
+        self.output_path = args.output_path
+        self.model_path = (
+            f"{self.output_path}/saved_models/{self.model_task}/rf_{self.process_rate}"
+            if model_path is None
+            else model_path
         )
         self.transform = args.transform
         self.n_estimators = n_estimators
@@ -461,14 +464,12 @@ class RF:
     def save(self):
         joblib.dump(
             self.model,
-            f"{self.output_path}/saved_models/{self.model_task}/rf_{self.process_rate}",
+            self.model_path,
             compress=3,
         )
 
     def load(self):
-        self.model = joblib.load(
-            f"{self.output_path}/saved_models/{self.model_task}/rf_{self.process_rate}"
-        )
+        self.model = joblib.load(self.model_path)
 
 
 # ---------------Gradient boosting (XGB)--------------- #
@@ -476,14 +477,16 @@ class XGB:
     def __init__(
         self, args,
         n_estimators=500, max_depth=10, learning_rate=0.02, min_child_weight=2, subsample=1.0, gamma=0.2, reg_alpha=0.1,
-        reg_lambda=0.1, colsample_bytree=1.0, early_stopping_rounds=30, n_jobs=50, model_task=None, process_rate=None
+        reg_lambda=0.1, colsample_bytree=1.0, early_stopping_rounds=30, n_jobs=50, model_task=None, process_rate=None,
+        model_path=None
     ):
         self.process_rate = args.process_rate if process_rate is None else process_rate
         self.model_task = args.model_task if model_task is None else model_task
-        self.output_path = (
-            args.output_path
-            if model_task is None
-            else f"{Path(args.output_path).parents[1]}/{args.integration_mode}_{args.timestep}"
+        self.output_path = args.output_path
+        self.model_path = (
+            f"{self.output_path}/saved_models/{self.model_task}/xgb_{self.process_rate}"
+            if model_path is None
+            else model_path
         )
         self.transform = args.transform
         self.num_outputs = args.num_outputs
@@ -553,14 +556,12 @@ class XGB:
     def save(self):
         joblib.dump(
             self.model,
-            f"{self.output_path}/saved_models/{self.model_task}/xgb_{self.process_rate}",
+            self.model_path,
             compress=3,
         )
 
     def load(self):
-        self.model = joblib.load(
-            f"{self.output_path}/saved_models/{self.model_task}/xgb_{self.process_rate}"
-        )
+        self.model = joblib.load(self.model_path)
 
 
 class BaselineModel:

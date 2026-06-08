@@ -7,6 +7,7 @@
 outputs/
 
 # Python build files/folders
+**/*.egg-info/
 *.egg-info/
 **/__pycache__/
 __pycache__/
@@ -16,6 +17,7 @@ __pycache__/
 .Python
 build/
 dist/
+.pytest_cache/
 
 # Jupyter notebook files/folders
 .ipynb_checkpoints
@@ -32,3 +34,9 @@ dist/
 # Work not included in the manuscript
 **/systematic_analysis*
 systematic_analysis_data.py
+scripts/run_analysis.sh
+
+# Miscellanous
+tmp_all_flags.txt
+tests/
+all_tests/

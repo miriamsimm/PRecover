@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #================================================================================
-# Before running this scipt: set the variables and settings marked with INSERT 
+# Before running this script: set the variables and settings marked with INSERT 
 # below. Alternative options are commented out. In some cases, we included our
 # own settings for reference. Please check if any other settings need to be 
 # modified for your case. All path must be adjusted for your HPC system. Please
@@ -14,52 +14,56 @@ echo $!
 #================================================================================
 # Settings
 #================================================================================
-METHOD="cqr" # "scp" 
-MODELS=("nn") # "rf" "xgb"
-# The names of the process rates correspond to the names used in the manuscript in lowercase with a prefix "d_".
-# For process rates that can take positive and negative values (Table B5), we train two models predicting only the 
-# positive (negative) values. This is indicated by a suffix "_pos" ("_neg").
+METHOD="cqr" # "scp"  # INSERT: set the conformal prediction method ("cqr", "scp")
+MODELS=("nn")  # INSERT: set the model architecture to train ("rf", "nn", "xgb")
+TIMESTEP="10min"  # INSERT: set the ICON output time step ("1min", "10min", "30min")
+INTEGRATION_MODE="inst"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
+TRANSFORM="log"  # INSERT (optional): set the transformation applied to the process rates (only tested option is "log")
+SCALING_METHOD="minmax"  # INSERT (optional): set the scaling method applied to the features ("minmax", "z", "maxabs")
+SAMPLE_SIZE=1e7  # INSERT (optional): set the number of samples to use for training dataset
+DATASET_SPLIT=0.2  # INSERT (optional): set the dataset split ratio (0.8 for 80% training, 20% testing)
+SEED=42  # INSERT (optional): set the random seed for reproducibility
+
+#=====================================================================================
+# The names of the process rates correspond to the names used in the manuscript in 
+# lowercase with a prefix "d_". For process rates that can take positive and negative
+# values (Table B5), we train two models predicting only the positive (negative)
+# values. This is indicated by a suffix "_pos" ("_neg").
 # Note that the heterogeneous ice nucleation rate (QI\_HET) is named "d_qi_homhet".
+#=====================================================================================
 PROCESS_RATES="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep_pos d_qi_dep_neg"
-TIMESTEP="10min" # # "1min", "10min", "30min"
-INTEGRATION_MODE="acc" # "inst"
-TRANSFORM="log"
-SCALING_METHOD="minmax"
-LOSS_FUNCTION="quantile_loss"
-SAMPLE_SIZE=1e7
-DATASET_SPLIT=0.2
-SEED=42
 
-EMAIL="" # INSERT email for notifications
-NOTIFICATIONS="END,FAIL,REQUEUE"
-ACCOUNT="" # INSERT slurm account
-CPU_PARTITION="" # INSERT name of CPU partition
-GPU_PARTITION="" # INSERT name of GPU partition
-N_TASKS_PER_NODE=76
-CPU_PER_TASK=1
-SET_MEM=497500mb
-BEGIN=now
+# Settings for HoreKa HPC system at KIT
+EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
+ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+CPU_PARTITION=large  # INSERT: set the CPU partition
+GPU_PARTITION=accelerated  # INSERT: set the GPU partition
+LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
+N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
+CPU_PER_TASK=1  # INSERT: set the number of CPUs per task
+SET_MEM=497500mb  # INSERT: set the memory per node (for HoreKa system with 512 GB per node, adjust for other systems)
+BEGIN=now  # INSERT (optional): set when the job should begin
 
-USE_LSDF=True # Specific setting for HoreKa HPC system at KIT 
-USE_GPU=True
-ASSIGN_ACCOUNT=True
+USE_LSDF=True  # specific setting for HoreKa system at KIT, set to False if not using LSDF storage
+USE_GPU=True  # INSERT: set to True if GPU should be used for training (only for NNs)
+ASSIGN_ACCOUNT=True  # INSERT: set to True if the account should be assigned for job submission 
+
+# INSERT: set the CUDA version and modules required for your system, e.g. for HoreKa system at KIT:
+CUDA_VERSION="devel/cuda/12.4"
+MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
+VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
+
+OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
 
 # Specific setting for HoreKa HPC system at KIT 
-CUDA_VERSION="devel/cuda/12.4" # INSERT
-MODULE="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14" # INSERT
-VENV="${HOME}/Jupyter_Modules_2025/bin/activate" # INSERT
-
-INPUT_DATA_REGRESSION="" # path to input data (preprocessed datasets for regression)
-INPUT_DATA_CLASSIFICATION="" # path to input data (preprocessed datasets for classification)
-# Specific setting for HoreKa HPC system at KIT 
-OUTPUT_PATH="/hkfs/work/workspace/scratch/pz4990-output_training/${INTEGRATION_MODE}_${TIMESTEP}" # path to output directory for conformal prediction results
-RESULTS_PATH="${OUTPUT_PATH}/conformal_prediction_twostep"
-MODEL_PATH="${RESULTS_PATH}/saved_models/${METHOD}"
-CONFIG="../configs"
+OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
 
 #================================================================================
 # Directories
 #================================================================================
+OUTPUT_PATH="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}/conformal_prediction" # Directory where the results will be stored
+
 if [ "$USE_LSDF" = "True" ]; then
 	USE_LSDF="#SBATCH --constraint=LSDF"
 else
@@ -74,22 +78,24 @@ if [ "$ASSIGN_ACCOUNT" = "True" ]; then
 else
 	ASSIGN_ACCOUNT=""
 fi
-
 if [ ! -d $OUTPUT_PATH ]; then # settings for HoreKa HPC system at KIT
-	if [ ! -d "/hkfs/work/workspace/scratch/pz4990-output_training/" ]; then
+	if [ ! -d "$OUTPUT_WS" ]; then
 		echo "Error: Output workspace not found."
 		exit 1
 	else
 		mkdir -p $OUTPUT_PATH
 	fi
 fi
-if [ ! -d $MODEL_PATH ]; then
-    mkdir -p $MODEL_PATH
-fi
 
+
+CONFIG="../configs"
+MODEL_PATH="${RESULTS_PATH}/saved_models/${METHOD}" # Directory for trained models
 SLURM_PATH="${OUTPUT_PATH}/slurm_files" # Directory for slurm files
 TMP_PATH="${OUTPUT_PATH}/tmp" # Directory for temporary files
 
+if [ ! -d $MODEL_PATH ]; then
+	mkdir -p $MODEL_PATH
+fi
 if [ ! -d $SLURM_PATH ]; then
 	mkdir -p $SLURM_PATH
 fi
@@ -98,7 +104,7 @@ if [ ! -d $TMP_PATH ]; then
 fi
 
 script_name=$(basename -- "$0")
-cp "${script_name}" $OUTPUT_PATH/${script_name}
+cp "${script_name}" $OUTPUT_PATH
 
 get_job_status() {
 	local job="$1"
@@ -195,17 +201,17 @@ for MODEL in "${MODELS[@]}"; do
 			GPU=""
 			MEM=""
 		fi
-		RUNTIME_TRAINING="00:30:00"
+		RUNTIME_TRAINING="08:00:00"
 	elif [ "$MODEL" = "rf" ]; then
 		PARTITION=$CPU_PARTITION
 		GPU=""
 		MEM=""
-		RUNTIME_TRAINING="00:30:00"
+		RUNTIME_TRAINING="04:00:00"
 	elif [ "$MODEL" = "xgb" ]; then
 		PARTITION=$CPU_PARTITION
 		GPU=""
 		MEM=""
-		RUNTIME_TRAINING="00:30:00"
+		RUNTIME_TRAINING="04:00:00"
 	fi
 	script_name="${PROCESS_RATE}_${MODEL}_training.sh"
 	script_path="${TMP_PATH}/${script_name}"
@@ -227,29 +233,26 @@ for MODEL in "${MODELS[@]}"; do
 	#SBATCH --mail-type=${NOTIFICATIONS}
 	#SBATCH --mail-user=${EMAIL}
 
-	module load ${CUDA_VERSION} ${MODULE}
+	module load ${CUDA_VERSION} ${MODULES}
 	source ${VENV}
 
 	export OMPI_MCA_coll_hcoll_enable=0
 	export PYTHONUNBUFFERED=TRUE
 
 	python -m ConformalMPR.training.training \
-	--seed="${SEED}" \
-    --model="${MODEL}" \
 	--method="${METHOD}" \
-	--process_rate="${PROCESS_RATE}" \
-	--input_data_regression="${INPUT_DATA_REGRESSION}" \
-	--input_data_classification="${INPUT_DATA_CLASSIFICATION}" \
-	--output_path="${OUTPUT_PATH}" \
-    --model_path="${MODEL_PATH}" \
-	--config="${CONFIG}" \
+	--model="${MODEL}" \
 	--timestep="${TIMESTEP}" \
 	--integration_mode="${INTEGRATION_MODE}" \
     --transform="${TRANSFORM}" \
 	--scaling_method="${SCALING_METHOD}" \
-    --loss_function=${LOSS_FUNCTION} \
 	--sample_size="${SAMPLE_SIZE}" \
     --dataset_split="${DATASET_SPLIT}"
+	--seed="${SEED}" \
+	--process_rate="${PROCESS_RATE}" \
+    --model_path="${MODEL_PATH}" \
+	--output_path="${OUTPUT_PATH}" \
+	--config="${CONFIG}" \
 	EOF_training
 
 	chmod +x "$script_path"

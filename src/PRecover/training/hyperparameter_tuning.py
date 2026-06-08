@@ -5,6 +5,7 @@
 # Implements re-starting from a partial log file and early-exit once a threshold validation score is reached #
 # ---------------------------------------------------------------------------------------------------------- #
 
+import argparse
 import itertools
 import json
 import os
@@ -14,7 +15,7 @@ from joblib import Parallel, delayed
 import numpy as np
 import yaml
 from PRecover.models import NN, RF, XGB
-from PRecover.utils import compute_metrics, get_args, preprocessing, set_seed
+from PRecover.utils import compute_metrics, preprocessing, set_seed
 
 
 def subsample(X, y):
@@ -35,13 +36,12 @@ def get_hyperparameters(args, num_combinations):
     """ Return list of hyperparameter combinations to test, either by loading from file or by generating a new list.
     """
 
-    completed_dir = f"{args.output_path}/tuning/{args.model_task}/completed_runs"
-    tuning_dir = f"{args.output_path}/tuning/{args.model_task}"
+    completed_dir = f"{args.tuning_path}/completed_runs"
     os.makedirs(completed_dir, exist_ok=True)
 
-    list_tuning = f"{tuning_dir}/hyperparameter_list_{args.process_rate}_{args.model_task}_{args.model}.json"
+    list_tuning = f"{args.tuning_path}/hyperparameter_list_{args.process_rate}_{args.model_task}_{args.model}.json"
     list_completed = f"{completed_dir}/hyperparameter_list_{args.process_rate}_{args.model_task}_{args.model}.json"
-    log_tuning = f"{tuning_dir}/log_{args.process_rate}_{args.model_task}_{args.model}.jsonl"
+    log_tuning = f"{args.tuning_path}/log_{args.process_rate}_{args.model_task}_{args.model}.jsonl"
     log_completed = f"{completed_dir}/log_{args.process_rate}_{args.model_task}_{args.model}.jsonl"
 
     if os.path.exists(list_tuning) or os.path.exists(list_completed):
@@ -268,7 +268,7 @@ def train_model(args, hyperparameters, X_train, y_train, X_val, y_val):
         )
 
     with open(
-        f"{args.output_path}/tuning/{args.model_task}/log_{args.process_rate}_{args.model_task}_{args.model}.jsonl", "a"
+        f"{args.tuning_path}/log_{args.process_rate}_{args.model_task}_{args.model}.jsonl", "a"
     ) as f:
         f.write(json.dumps(result) + "\n")
 
@@ -283,7 +283,33 @@ def main():
 
     """
 
-    args = get_args()
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--model", type=str)
+    parser.add_argument("--model_task", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--transform", type=str)
+    parser.add_argument("--scaling_method", type=str)
+    parser.add_argument("--sample_size", type=float)
+    parser.add_argument("--dataset_split", type=float, default=0.2)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--n_tasks", type=int)
+    parser.add_argument("--config_path", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--results_path", type=str)
+    parser.add_argument("--tuning_path", type=str)
+    parser.add_argument("--config", type=str)
+    # Extra flags
+    parser.add_argument("--current_process_rate", type=str)
+    parser.add_argument("--process_rate_name", type=str)
+    parser.add_argument("--num_outputs", type=int)
+    parser.add_argument("--threshold", type=float)
+    parser.add_argument("--finish_tuning", action='store_true')
+    args = parser.parse_args()
     set_seed(args.seed)
 
     if (
@@ -370,11 +396,11 @@ def main():
 
     # ----------Read results and write best combination to yaml (config)--------- #
     log_tuning = (
-        f"{args.output_path}/tuning/{args.model_task}/"
+        f"{args.tuning_path}/"
         f"log_{args.process_rate}_{args.model_task}_{args.model}.jsonl"
     )
     log_completed = (
-        f"{args.output_path}/tuning/{args.model_task}/completed_runs/"
+        f"{args.tuning_path}/completed_runs/"
         f"log_{args.process_rate}_{args.model_task}_{args.model}.jsonl"
     )
     log_file = log_completed if os.path.exists(log_completed) else log_tuning
@@ -427,7 +453,7 @@ def main():
             "subsample", "colsample_bytree", "reg_alpha", "reg_lambda"
         ]
 
-    yaml_path = f"{args.output_path}/configs/config_{args.process_rate}.yml"
+    yaml_path = f"{args.config_path}/config_{args.process_rate}.yml"
     if os.path.exists(yaml_path):
         with open(yaml_path, "r") as f:
             try:
@@ -452,11 +478,11 @@ def main():
         yaml.safe_dump(yaml_file_content, f, sort_keys=False)
 
     list_tuning = (
-        f"{args.output_path}/tuning/{args.model_task}/"
+        f"{args.tuning_path}/"
         f"hyperparameter_list_{args.process_rate}_{args.model_task}_{args.model}.json"
     )
     list_completed = (
-        f"{args.output_path}/tuning/{args.model_task}/completed_runs/"
+        f"{args.tuning_path}/completed_runs/"
         f"hyperparameter_list_{args.process_rate}_{args.model_task}_{args.model}.json"
     )
 

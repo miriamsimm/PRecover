@@ -5,7 +5,6 @@
 # - argument parsing, data preprocessing, feature normalisation, model inference, metrics, histograms #
 # --------------------------------------------------------------------------------------------------- #
 
-import argparse
 import os
 from pathlib import Path
 import random
@@ -27,41 +26,6 @@ from PRecover.models import RF, XGB, NN
 from ConformalMPR.models import QuantileNN, QuantileXGB, QuantileRF
 from ConformalMPR.losses import quantile_loss
 from ConformalMPR.utils import preprocessing as preprocessing_conformal
-
-
-# ---------------Argument parsing--------------- #
-def get_args():
-    parser = argparse.ArgumentParser(
-    )  # TODO: überarbeiten und verifizieren
-    parser.add_argument("--model", type=str)
-    parser.add_argument("--date", type=str)
-    parser.add_argument("--model_task", type=str)
-    parser.add_argument("--process_rate", type=str)
-    parser.add_argument("--process_rate_name", type=str)
-    parser.add_argument("--current_process_rate", type=str)
-    parser.add_argument("--data_path", type=str)
-    parser.add_argument("--output_path", type=str)
-    parser.add_argument("--config", type=str)
-    parser.add_argument("--timestep", type=str)
-    parser.add_argument("--integration_mode", type=str)
-    parser.add_argument("--transform", type=str)
-    parser.add_argument("--scaling_method", type=str)
-    parser.add_argument("--sample_fraction", type=float)
-    parser.add_argument("--sample_size", type=float)
-    parser.add_argument("--threshold", type=float)
-    parser.add_argument("--finish_tuning", action='store_true')
-    parser.add_argument("--domain", type=str, default="icond2")
-    parser.add_argument("--num_outputs", type=int)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--n_tasks", type=int)
-    parser.add_argument("--use_old_models", action='store_true')  # TODO: remove later
-    parser.add_argument("--cqr_model", type=str, default="nn")
-    parser.add_argument("--method", type=str)
-    parser.add_argument("--dataset_split", type=float, default=0.2)
-    parser.add_argument("--prediction_intervals", type=str, default="False")
-
-    args = parser.parse_args()
-    return args
 
 
 def set_seed(seed=42):
@@ -109,15 +73,13 @@ def preprocessing(
             + ("classification" if args.classifier else "regression")
         )
         data_path = f"{args.data_path}/{model_task}"
-    elif args.model_task == "recalculation":
-        file_path = f"{args.output_path}/preprocessed_data/classification"
-        data_path = args.data_path
     elif args.model_task == "prediction":
         base_path = Path(args.output_path).parents[1]
+        print(f"Base path for prediction: {base_path}")
         file_path = (
             f"{base_path}/{args.integration_mode}_{args.timestep}/preprocessed_data/{model_task}"
         )
-        data_path = f"{base_path}/{args.integration_mode}_{args.timestep}/datasets/{model_task}"  # TODO: is this correct?
+        data_path = f"{base_path}/{args.integration_mode}_{args.timestep}/datasets/{model_task}"
     else:
         file_path = f"{args.output_path}/preprocessed_data/{args.model_task}"
         data_path = args.data_path
@@ -142,9 +104,6 @@ def preprocessing(
                 for date in dates
             ]
         ).to_numpy()
-
-        if args.model_task == "recalculation" and args.process_rate in ["d_qr_rf", "d_qi_dep"]:
-            process_rate = args.process_rate  # workaround for recalculation mode
 
         if process_rate in [
             "d_qnc_sc", "d_qnr_sc_neg", "d_qi_dep_neg", "d_qs_dep_neg",
@@ -319,7 +278,7 @@ def ml_prediction(
     ----------
     args: command line arguments
     X: input features (numpy array)
-    model_task: "classification", "regression", ("prediction") (str) # TODO: is this correct?
+    model_task: "classification", "regression", "prediction" (str)
     model_type: "nn", "rf", "xgb" (str)
 
     Returns
@@ -332,18 +291,24 @@ def ml_prediction(
 
     if args.model_task == "prediction":
         base_path = Path(args.output_path).parents[1]
+        print(f"Base path for prediction: {base_path}")
         file_path = f"{base_path}/{args.integration_mode}_{args.timestep}"
     else:
         file_path = f"{args.output_path}"
 
     if args.use_old_models:  # TODO: remove after testing
-        file_path = f"/hkfs/work/workspace/scratch/pz4990-output_training/{args.integration_mode}_{args.timestep}"  # TODO: remove absolute path after testing
+        file_path = f"/hkfs/work/workspace/scratch/pz4990-output_training/{args.integration_mode}_{args.timestep}"
 
     with open(f"{file_path}/configs/config_{process_rate}.yml", "r") as f:
         model_params = yaml.safe_load(f)
     model_params = model_params[model_task][model_type]
 
     if model_type == "nn":
+        # TODO: remove use_old_models
+        if args.use_old_models:  # TODO: model_task probably incorrect (should be classification/regression instead of evaluation/prediction)
+            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_pytorch_{process_rate}.pt"
+        else:
+            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}.pt"
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model = NN(
             args,
@@ -357,14 +322,12 @@ def ml_prediction(
             num_variables=X.shape[1],
             device=device,
             model_task=model_task,
-            process_rate=process_rate
+            process_rate=process_rate,
+            model_path=model_path
         )
-        # TODO: remove use_old_models
-        if args.use_old_models: # TODO: model_task probably incorrect (should be classification/regression instead of evaluation/prediction)
-            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_pytorch_{process_rate}.pt"
-        else:
-            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}.pt"
+
     elif model_type == "rf":
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}"
         model = RF(
             args,
             n_estimators=model_params["hyperparameters"]["n_estimators"],
@@ -374,10 +337,11 @@ def ml_prediction(
             max_features=model_params["hyperparameters"]["max_features"],
             max_samples=model_params["hyperparameters"]["max_samples"],
             model_task=model_task,
-            process_rate=process_rate
+            process_rate=process_rate,
+            model_path=model_path
         )
-        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}"
     elif model_type == "xgb":
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}"
         model = XGB(
             args,
             n_estimators=model_params["hyperparameters"]["n_estimators"],
@@ -390,9 +354,9 @@ def ml_prediction(
             reg_alpha=model_params["hyperparameters"]["reg_alpha"],
             reg_lambda=model_params["hyperparameters"]["reg_lambda"],
             model_task=model_task,
-            process_rate=process_rate
+            process_rate=process_rate,
+            model_path=model_path
         )
-        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}"
 
     if os.path.exists(model_path):
         model.load()
@@ -405,7 +369,7 @@ def ml_prediction(
 
 # ---------------Conformal prediction inference--------------- #
 def cqr_prediction(
-    args, features, variables, process_rate=None
+    args, features, variables, process_rate=None, model_task=None
 ):
     """ Load a CQR model and return prediction intervals.
 
@@ -423,11 +387,20 @@ def cqr_prediction(
     """
 
     process_rate = args.process_rate if process_rate is None else process_rate
-    with open(f"{args.output_path}/configs/config_{process_rate}.yml", "r") as f:
+
+    if args.model_task == "prediction":
+        base_path = Path(args.output_path).parents[1]
+        print(f"Base path for prediction: {base_path}")
+        file_path = f"{base_path}/{args.integration_mode}_{args.timestep}"
+    else:
+        file_path = f"{args.output_path}"
+
+    with open(f"{args.config_path}/config_{process_rate}.yml", "r") as f:
         model_params = yaml.safe_load(f)
     model_params = model_params["regression"][args.cqr_model]
     print(f"Model parameters for CQR model {args.cqr_model}: {model_params}")
 
+    model_path = f"{file_path}/conformal_prediction/saved_models/cqr"
     if args.cqr_model == "nn":
         model = QuantileNN(
             args,
@@ -440,7 +413,8 @@ def cqr_prediction(
             batch_size=model_params["hyperparameters"]["batch_size"],
             loss_function=quantile_loss,
             device=torch.device("cpu"),
-            process_rate=process_rate
+            process_rate=process_rate,
+            model_path=model_path
         )
     elif args.cqr_model == "rf":
         model = QuantileRF(
@@ -451,7 +425,8 @@ def cqr_prediction(
             min_samples_leaf=model_params["hyperparameters"]["min_samples_leaf"],
             max_features=model_params["hyperparameters"]["max_features"],
             max_samples=model_params["hyperparameters"]["max_samples"],
-            process_rate=process_rate
+            process_rate=process_rate,
+            model_path=model_path
         )
     else:
         model = QuantileXGB(
@@ -465,7 +440,8 @@ def cqr_prediction(
             reg_alpha=model_params["hyperparameters"]["reg_alpha"],
             reg_lambda=model_params["hyperparameters"]["reg_lambda"],
             colsample_bytree=model_params["hyperparameters"]["colsample_bytree"],
-            process_rate=process_rate
+            process_rate=process_rate,
+            model_path=model_path
         )
     model.load()
     return model.predict_intervals(features)
@@ -493,9 +469,9 @@ def compute_metrics(
     """
 
     if filename_prefix is not None:
-        filename = f"{args.output_path}/results/{args.model_task}/{filename_prefix}_{args.process_rate}.txt"
+        filename = f"{args.results_path}/{filename_prefix}_{args.process_rate}.txt"
     else:
-        filename = f"{args.output_path}/results/{args.model_task}/{args.model}_{args.process_rate}.txt"
+        filename = f"{args.results_path}/{args.model}_{args.process_rate}.txt"
     open_mode = "a" if os.path.exists(filename) else "w"
     eps = 1 if args.process_rate in ["d_qnc_sc", "d_qc_sc"] else 1e-13
 
@@ -563,9 +539,8 @@ def histograms(args, y, filename_suffix):
 
     """
 
-    hist_dir = f"{args.output_path}/results/{args.model_task}/histograms"
-    if not os.path.exists(hist_dir):
-        os.makedirs(hist_dir)
+    hist_dir = f"{args.results_path}/histograms"
+    os.makedirs(hist_dir, exist_ok=True)
 
     y = np.abs(y)
     min_val = max(np.min(y), 1e-15)
