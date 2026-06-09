@@ -6,11 +6,6 @@
 # - Spatial distribution plots (Fig. 16, Fig. 18, Fig. 20, Appendix)                     #
 # -------------------------------------------------------------------------------------- #
 
-# TODO: implement plotting_only argument to skip computation and load existing data for plotting (if available)
-# TODO: convert --plotting_only to a store_true flag and implement it in the code
-# TODO: check data_path, output_path, etc
-
-
 import argparse
 from datetime import datetime, timedelta
 import json
@@ -30,6 +25,7 @@ import matplotlib.tri as tri
 import numpy as np
 import pandas as pd
 import xarray as xr
+from PRecover.utils import set_seed
 
 plt.rcParams['ytick.major.pad'] = 10
 plt.rcParams['xtick.major.pad'] = 10
@@ -82,7 +78,7 @@ def get_level_bounds(args, process_rates):
     """
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
     level_bounds = {}
     for process_rate in process_rates:
@@ -128,7 +124,7 @@ def get_ticks(boundaries):
 
 
 # ---------------Vertical profiles--------------- #
-def vertical_profiles(args):  # TODO: make this as store true flag
+def vertical_profiles(args):
     """ Plot mean vertical profiles of ICON model output vs ML prediction.
 
     Intermediate results are saved to a .npz file so that interrupted runs can be
@@ -143,14 +139,15 @@ def vertical_profiles(args):  # TODO: make this as store true flag
     level_bounds = get_level_bounds(args, process_rates)
 
     dataset_grid = xr.open_mfdataset(
-        f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/ICONCONST_icongrid_{dom}.nc"
+        f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+        f"ICONCONST_icongrid_{dom}.nc"
     )
     heights = dataset_grid.z_ifc.values
     ncells = dataset_grid.ncells.values
     dataset_grid.close()
 
     filename = (
-        f"{args.output_path}/data/results_vertical_profiles_{args.integration_mode}_{args.timestep}_{args.date}.npz"
+        f"{args.output_path}/results_vertical_profiles_{args.integration_mode}_{args.timestep}_{args.date}.npz"
     )
     if os.path.exists(filename):
         saved = np.load(filename, allow_pickle=True)
@@ -182,7 +179,7 @@ def vertical_profiles(args):  # TODO: make this as store true flag
             date, time = date_time.split("_")
             ICON_data = xr.open_mfdataset(
                 (
-                    f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+                    f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
                     f"NWP_LAM_{dom}_{date}T{time}Z_rates.nc",
                 ),
                 combine='by_coords',
@@ -278,7 +275,7 @@ def vertical_profiles(args):  # TODO: make this as store true flag
         f"{args.date[0:4]}-{args.date[4:6]}-{args.date[6:8]}", y=1.05, fontsize=20
     )
     plt.savefig(
-        f"{args.output_path}/plots/vertical_profiles_{args.date}.pdf", bbox_extra_artists=(legend, title),
+        f"{args.plot_path}/vertical_profiles_{args.date}.pdf", bbox_extra_artists=(legend, title),
         bbox_inches='tight'
     )
 
@@ -294,7 +291,8 @@ def spatial_distribution(args):
     level_bounds = get_level_bounds(process_rates, args.date)
 
     dataset_grid = xr.open_mfdataset(
-        f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/ICONCONST_icongrid_{dom}.nc"
+        f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+        f"ICONCONST_icongrid_{dom}.nc"
     )
     heights = dataset_grid.z_ifc.values
     clon = dataset_grid.clon.values
@@ -304,15 +302,15 @@ def spatial_distribution(args):
     # Lateral boundary data
     if args.domain == "mosaic":
         boundary = xr.open_dataset(
-            f"{args.data_path}/icon_init_{args.date}/latBc_R3B08toR3B10.grid.nc"
+            f"{args.icon_input_path}/icon_init_{args.date}/latBc_R3B08toR3B10.grid.nc"
         )
     elif args.domain == "icepop":
         boundary = xr.open_dataset(
-            f"{args.data_path}/icon_init_{args.date}/ifs_remap_R19B07_DOM02_2018030700.nc"
+            f"{args.icon_input_path}/icon_init_{args.date}/ifs_remap_R19B07_DOM02_2018030700.nc"
         )
     else:
         boundary = xr.open_dataset(
-            f"{args.data_path}/icon_init_{args.date}/latBc_ICOND2_R3B08toR19B07.grid.nc"
+            f"{args.icon_input_path}/icon_init_{args.date}/latBc_ICOND2_R3B08toR19B07.grid.nc"
         )
     clon_boundary = np.rad2deg(np.float32(boundary.clon.values))
     clat_boundary = np.rad2deg(np.float32(boundary.clat.values))
@@ -340,7 +338,7 @@ def spatial_distribution(args):
         )
 
     filepath = (
-        f"{args.output_path}/data/results_spatial_distribution_"
+        f"{args.output_path}/results_spatial_distribution_"
         f"{args.integration_mode}_{args.timestep}_{args.date}_to_save.npz"
     )
     if args.plotting_only == "True" and os.path.exists(filepath):
@@ -362,7 +360,7 @@ def spatial_distribution(args):
                 date, time = date_time.split("_")
                 ICON_data = xr.open_mfdataset(
                     (
-                        f"{args.data_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
+                        f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
                         f"NWP_LAM_{dom}_{date}T{time}Z_rates.nc",
                     ),
                     combine='by_coords',
@@ -556,7 +554,7 @@ def spatial_distribution(args):
 
         arr_boundaries = np.array(boundaries)
         if args.domain == "icond2":
-            cbar_2.set_ticks(ticks=boundaries[::2], labels=get_ticks(arr_boundaries[::2]), fontsize=14)  # is fontsize correct?
+            cbar_2.set_ticks(ticks=boundaries[::2], labels=get_ticks(arr_boundaries[::2]), fontsize=14)  # TODO: is fontsize correct?
         else:
             cbar_2.set_ticks(ticks=boundaries, labels=get_ticks(arr_boundaries))
         if process_rate == "d_qi_dep" and args.domain != "icepop":
@@ -575,7 +573,7 @@ def spatial_distribution(args):
         ax[1].set_title("ML prediction")
         ax[2].set_title("ML prediction - ICON output")
         fig.savefig(
-            f"{args.output_path}/plots/spatial_distribution_{args.date}_{process_rate}.png",
+            f"{args.plot_path}/spatial_distribution_{args.date}_{process_rate}.png",
             dpi=300, bbox_inches='tight'
         )
         plt.clf()
@@ -583,47 +581,24 @@ def spatial_distribution(args):
 
 
 def main():
-    parser = argparse.ArgumentParser()  # TODO: could be used from utils.py
-    parser.add_argument(
-        "--plot_type", type=str, required=True,
-        choices=["vertical_profiles", "spatial_distribution"],
-    )
-    parser.add_argument(
-        "--process_rates", type=str, required=True,
-    )
-    parser.add_argument(
-        "--date", type=str, required=True,
-    )
-    parser.add_argument(
-        "--domain", type=str, default="icond2",
-        choices=["icond2", "icepop", "mosaic"],
-    )
-    parser.add_argument(
-        "--data_path", type=str, required=True,
-        help="Path to the directory containing ICON output files",
-    )
-    parser.add_argument(
-        "--output_path", type=str, required=True,
-        help="Directory for output figures and .npz files",
-    )
-    parser.add_argument(
-        "--prediction_path", type=str, required=True,
-        help="Path to the directory containing ML prediction parquet files",
-    )
-    parser.add_argument(
-        "--config", type=str, required=True,
-        help="Path to configs/config.json.",
-    )
-    parser.add_argument(
-        "--integration_mode", type=str
-    )
-    parser.add_argument(
-        "--timestep", type=str
-    )
-    parser.add_argument(
-        "--plotting_only", action='store_true'
-    )
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--plot_type", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--date", type=str)
+    parser.add_argument("--domain", type=str)
+    parser.add_argument("--process_rates", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--plot_path", type=str)
+    parser.add_argument("--prediction_path", type=str)
+    parser.add_argument("--config", type=str)
+    # Extra flags
+    parser.add_argument("--plotting_only", type=str)
     args = parser.parse_args()
+    set_seed(args.seed)
 
     if args.plot_type == "vertical_profiles":
         vertical_profiles(args)

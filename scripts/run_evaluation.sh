@@ -24,8 +24,6 @@ METHOD="cqr"  # INSERT: set the method for uncertainty quantification ("cqr", "s
 CQR_MODEL="nn"  # INSERT (optional): set the model for conformalized quantile regression (only tested option is "nn")
 SEED=42  # INSERT (optional): set the random seed for reproducibility
 
-USE_OLD_MODELS="--use_old_models"  # TODO: remove later
-
 #=====================================================================================
 # The names of the process rates correspond to the names used in the manuscript in 
 # lowercase with a prefix "d_". For process rates that can take positive and negative
@@ -90,7 +88,6 @@ CONFIG="../configs"
 CONFIG_PATH="${OUTPUT_PATH}/configs" # Directory for configuration files
 DATA_PATH="${OUTPUT_PATH}/datasets/classification" # Workspace for generated datasets
 MODEL_PATH="${OUTPUT_PATH}/saved_models/${MODEL_TASK}" # Directory for trained models
-PLOT_PATH="${OUTPUT_PATH}/plots/${MODEL_TASK}" # Directory for plots # TODO: remove if not needed?
 RESULTS_PATH="${OUTPUT_PATH}/results/${MODEL_TASK}" # Directory for results
 SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
 TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
@@ -100,9 +97,6 @@ if [ ! -d $CONFIG_PATH ]; then
 fi
 if [ ! -d $MODEL_PATH ]; then
 	mkdir -p $MODEL_PATH
-fi
-if [ ! -d $PLOT_PATH ]; then
-	mkdir -p $PLOT_PATH
 fi
 if [ ! -d $RESULTS_PATH ]; then
 	mkdir -p $RESULTS_PATH
@@ -244,8 +238,7 @@ python -m PRecover.training.combined_evaluation \
 --output_path="${OUTPUT_PATH}" \
 --plot_path="${PLOT_PATH}" \
 --results_path="${RESULTS_PATH}" \
---config=${CONFIG} \
-${USE_OLD_MODELS}
+--config=${CONFIG} 
 
 EOF_evaluation
 

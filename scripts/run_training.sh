@@ -14,10 +14,10 @@ echo $!
 #=====================================================================================
 # Settings
 #=====================================================================================
-MODELS=("rf")  # INSERT: set the model architecture to train ("rf", "nn", "xgb")
-MODEL_TASK="regression"  # INSERT: set the task for which the models are trained ("classification", "regression")
+MODELS=("rf" "xgb" "nn")  # INSERT: set the model architecture to train ("rf", "nn", "xgb")
+MODEL_TASK="classification"  # INSERT: set the task for which the models are trained ("classification", "regression")
 TIMESTEP="10min"  # INSERT: set the ICON output time step ("1min", "2min", "5min", "10min", "30min", "60min")
-INTEGRATION_MODE="inst"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
+INTEGRATION_MODE="acc"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
 TRANSFORM="log"  # INSERT (optional): set the transformation applied to the process rates (only tested option is "log")
 SCALING_METHOD="minmax"  # INSERT (optional): set the scaling method applied to the features ("minmax", "z", "maxabs")
 SAMPLE_SIZE=1e7  # INSERT (optional): set the number of samples to use for training dataset
@@ -51,15 +51,14 @@ THRESHOLD_RATES="d_qr_ac_thr d_qr_acc_thr d_qr_evap_thr"
 
 
 PROCESS_RATES_CLASSIFICATION=$SELECTED_RATES_CLASSIFICATION  # INSERT: set the process rate(s) for which classification models are trained
-PROCESS_RATES_REGRESSION="d_qr_ac"  # TODO: change back
-
+PROCESS_RATES_REGRESSION="d_qr_ac" # "d_qr_ac d_qr_acc d_qnr_sc_pos d_qnr_sc_neg d_qr_evap d_qr_rf d_qr_melt d_qx_riming d_qi_dep_pos d_qi_dep_neg"  # TODO: change back
 # $SELECTED_RATES_REGRESSION  # INSERT: set the process rate(s) for which regression models are trained
 
 # Settings for HoreKa HPC system at KIT
 EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
 NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
 ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
-CPU_PARTITION=large  # INSERT: set the CPU partition
+CPU_PARTITION=cpuonly  # INSERT: set the CPU partition
 GPU_PARTITION=accelerated  # INSERT: set the GPU partition
 LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
 N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
@@ -77,10 +76,11 @@ MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/ba
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
 # INSERT: set the job runtimes (adjust based on the expected runtime and available resources)
-RUNTIME_LOAD_DATA="02:00:00"
+RUNTIME_LOAD_DATA="00:20:00"
 # all other jobs runtimes are set individually
 
 # INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
+# IMPORTANT: The scripts assume that inside the ICON_INPUT_PATH, the data is organized in subdirectories named "icon_run_DATE_INTEGRATION_MODE_TIMESTEP" (e.g. "icon_run_20230623_inst_10min") and "icon_init_DATE" (e.g. "icon_init_20230623"). Please make sure that your data is organized in this way.
 if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
 	ICON_INPUT_PATH="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
 else
@@ -452,7 +452,7 @@ for MODEL in "${MODELS[@]}"; do
 					echo "Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. No further tuning needed. Submitting job with shorter runtime to finish the hyperparameter tuning and write the config file."
 					PARTITION=$CPU_PARTITION
 					RUNTIME_TUNING="00:10:00"
-					FINISH_TUNING="--finish_tuning"
+					FINISH_TUNING="--finish_tuning=True"
 				else
 					echo "Median(R²/F₁) = $median and Mean(R²/F₁) = $mean calculated with $num values > 0. Further tuning is needed. Re-starting hyperparameter tuning."
 				fi

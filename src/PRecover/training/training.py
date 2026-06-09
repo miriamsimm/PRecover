@@ -57,7 +57,7 @@ def main():
         args.current_process_rate = args.process_rate
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
     if args.process_rate.endswith("_wind"):
         params = params[args.process_rate]

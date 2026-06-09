@@ -47,7 +47,6 @@ NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
 ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
 CPU_PARTITION=large  # INSERT: set the CPU partition
 GPU_PARTITION=accelerated  # INSERT: set the GPU partition
-LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
 N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
 CPU_PER_TASK=1  # INSERT: set the number of CPUs per task
 SET_MEM=497500mb  # INSERT: set the memory per node (for HoreKa system with 512 GB per node, adjust for other systems)
@@ -68,8 +67,7 @@ RUNTIME_PREDICTION="04:00:00"
 
 # INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
 # If you want to use case study data, set the ICON_INPUT_PATH accordingly
-
-
+# IMPORTANT: The scripts assume that inside the ICON_INPUT_PATH, the data is organized in subdirectories named "icon_run_DATE_INTEGRATION_MODE_TIMESTEP" (e.g. "icon_run_20230623_inst_10min") and "icon_init_DATE" (e.g. "icon_init_20230623"). Please make sure that your data is organized in this way.
 if [[ $DOMAIN = "icepop" ]]; then
 	ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop"
 elif [[ $DOMAIN = "mosaic" ]]; then

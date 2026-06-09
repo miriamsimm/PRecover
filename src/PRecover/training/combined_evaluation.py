@@ -62,12 +62,11 @@ def main():
     parser.add_argument("--process_rate_name", type=str)
     parser.add_argument("--num_outputs", type=int)
     parser.add_argument("--threshold", type=float)
-    parser.add_argument("--use_old_models", action='store_true')
     args = parser.parse_args()
     set_seed(args.seed)
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
     params = params[args.process_rate]
     print(f"Process rate: {args.process_rate}, Parameters: {params}")
@@ -245,7 +244,7 @@ def main():
     if args.method == "scp":
         if params["num_classes"] == 2:
             q_hat = np.loadtxt(
-                f"{args.output_path}/conformal_prediction_twostep/saved_models/scp/conformal_quantiles/"
+                f"{args.output_path}/conformal_prediction/saved_models/scp/conformal_quantiles/"
                 f"{args.process_rate}_nn.txt"
             )  # TODO: verify that this is the correct path
             lower, upper = prediction_intervals_scp(y_pred_pos, q_hat)
@@ -308,14 +307,14 @@ def main():
     cp_filename = f"{args.results_path}/{args.process_rate}_combined_evaluation_{suffix}.txt"
     open_mode = "a" if os.path.exists(cp_filename) else "w"
 
-    with open(cp_filename, open_mode) as f:  # TODO: different than in original, important for tables!
+    with open(cp_filename, open_mode) as f:
         f.write(f"Evaluation: {PICP} {NMPIW} {PICP_rounded} {NMPIW_rounded}\n")
     plot_intervals(
         true_values, predicted_values, lower, upper,
         path=(
             f"{args.plot_path}/"
             f"{args.process_rate}_{args.method}_intervals_{suffix}.pdf"
-        ),  # TODO: or use plot_path
+        ),
         process_rate=args.process_rate, method=args.method
     )
     plot_intervals(

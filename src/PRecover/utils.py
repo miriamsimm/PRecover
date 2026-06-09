@@ -133,7 +133,7 @@ def preprocessing(
             data[:, :-1] = (data[:, :-1] - mean) / std
         elif args.scaling_method == "maxabs":
             if max_abs is None:
-                max_abs = np.abs(np.max(data[:, :-1], axis=0))
+                max_abs = np.max(np.abs(data[:, :-1]), axis=0)
             data[:, :-1] = data[:, :-1] / max_abs
         elif args.scaling_method == "minmax":
             if max_val is None or min_val is None:
@@ -296,26 +296,19 @@ def ml_prediction(
     else:
         file_path = f"{args.output_path}"
 
-    if args.use_old_models:  # TODO: remove after testing
-        file_path = f"/hkfs/work/workspace/scratch/pz4990-output_training/{args.integration_mode}_{args.timestep}"
-
     with open(f"{file_path}/configs/config_{process_rate}.yml", "r") as f:
         model_params = yaml.safe_load(f)
     model_params = model_params[model_task][model_type]
 
     if model_type == "nn":
-        # TODO: remove use_old_models
-        if args.use_old_models:  # TODO: model_task probably incorrect (should be classification/regression instead of evaluation/prediction)
-            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_pytorch_{process_rate}.pt"
-        else:
-            model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}.pt"
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}.pt"
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model = NN(
             args,
             num_nodes=model_params["hyperparameters"]["num_nodes"],
             num_layers=model_params["hyperparameters"]["num_layers"],
             learning_rate=model_params["hyperparameters"]["learning_rate"],
-            weight_decay=model_params["hyperparameters"]["decay_factor"] if args.use_old_models else model_params["hyperparameters"]["weight_decay"], # TODO: remove after testing
+            weight_decay=model_params["hyperparameters"]["weight_decay"],
             batch_size=model_params["hyperparameters"]["batch_size"],
             loss=model_params["hyperparameters"]["loss"],
             activation_function=model_params["hyperparameters"]["activation_function"],
@@ -346,7 +339,7 @@ def ml_prediction(
             args,
             n_estimators=model_params["hyperparameters"]["n_estimators"],
             max_depth=model_params["hyperparameters"]["max_depth"],
-            learning_rate=model_params["hyperparameters"]["eta"] if args.use_old_models else model_params["hyperparameters"]["learning_rate"], # TODO: remove after testing
+            learning_rate=model_params["hyperparameters"]["learning_rate"],
             gamma=model_params["hyperparameters"]["gamma"],
             min_child_weight=model_params["hyperparameters"]["min_child_weight"],
             subsample=model_params["hyperparameters"]["subsample"],

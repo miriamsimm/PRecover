@@ -5,32 +5,18 @@
 # - Bar charts (Fig. 5 and 6): bar_plots()                                          #
 # - Bar charts combined-evaluation (Fig. 9 and 12): bar_plots_combined_evaluation() #
 # - Time-step comparison line plots (Fig. 7 and 8): plot_timesteps()                #
-# - Histograms (true vs predicted)                                      #
-# - Feature importance bar charts                                       #
-#   - bar_plots()                  Fig. 5, Fig. 6  — per-model, per-process-rate bars  # TODO: remove all this
-#   - bar_plots_combined_evaluation()  Fig. 9, Fig.12 — combined eval R² bars
-#   - bar_plots_evaluation()       Fig. —    — combined eval R²/R²_log + PICP bars
-#   - bar_plots_appendix()         Appendix  — wind/avg/thr/scaling comparisons
-#   - plot_timesteps()             Fig. 7, Fig. 8  — metric vs. output time step
-#   - plot_time_steps_nmpiw()      Appendix  — NMPIW vs. output time step
-#   - feature_importances()        Fig. A3   — RF feature importances
-#   - plot_histograms()            Fig. 10,11 — true vs. predicted histograms
-#
-# --------------------------------------------------------------------- #
-# Usage:
-#   python plotting/plot_results.py \
-#       --data_path <output_workspace> \
-#       --output_path <path-for-output-figures> \
-#       --config configs/config.json
-# =============================================================================
-
-# TODO: Runscript implementieren
+# - Histograms (true vs predicted) (Fig. 10 and 11): plot_histograms()              #
+# - Bar chart of PICP (Fig. 13): bar_plots_combined_evaluation()                    #
+# - Time step comparison for NMPIW (Fig. 14): plot_nmpiw()                          #
+# - Feature importance bar charts (Fig. A3): feature_importance()                   #
+# --------------------------------------------------------------------------------- #
 
 import argparse
 import json
 import os
 from pathlib import Path
 from cmcrameri import cm
+import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import matplotlib.patches as mpatches
@@ -48,9 +34,8 @@ plt.rcParams.update(
         "hatch.linewidth": 0.1,
     }
 )
-fig_width = 1.5 * 12 / 2.54
-fig_height = 1.5 * fig_width * 2 / (1 + np.sqrt(5))
 colors_cmap = cm.batlow(np.linspace(0, 1, 20))
+
 
 # ---------------Helper functions--------------- #
 def make_rgb_transparent(rgb, bg_rgb, alpha):
@@ -111,7 +96,7 @@ PROCESS_RATE_NAMES = {
 PROCESS_RATES_NAMEBREAK = {
     "QR_AC": "QR_AC", "QR_ACC": "QR_ACC", "QNC_SC": "QNC_SC", "QNR_SC": "QNR_SC", "QNR_SC_POS": "QNR_SC\n_POS",
     "QNR_SC_NEG": "QNR_SC\n_NEG", "QR_EVAP": "QR_EVAP", "QI_HOMHET": "QI_HET", "QI_HOMHET_SCP": "QI_HET\n(SCP)",
-    "QR_RF": "QR_RF", "QR_MELT": "QR_MELT", "QX_RIMING": "QX_RIMING", "QI_DEP": "QI_DEP",
+    "QR_RF": "QR_RF", "QR_MELT": "QR_MELT", "QX_RIMING": "QX\n_RIMING", "QI_DEP": "QI_DEP",
     "QI_DEP_POS": "QI_DEP\n(POS)", "QI_DEP_NEG": "QI_DEP\n(NEG)", "QSGH_EVAP": "QSGH\n_EVAP", "QI_HOM": "QI_HOM",
     "QC_MELT": "QC_MELT", "QI_RF": "QI_RF", "QG_RF": "QG_RF", "QH_RF": "QH_RF", "QC_RIME_I": "QC\n_RIME_I",
     "QR_RIME_I": "QR\n_RIME_I", "QC_RIME_S": "QC\n_RIME_S", "QR_RIME_S": "QR\n_RIME_S",
@@ -127,11 +112,32 @@ PROCESS_RATES_NAMEBREAK = {
     "QR_EVAP_AVG": "QR\\_EVAP\n(avg.)", "QR_EVAP_THR": "QR\\_EVAP\n(thr.)",
 }
 
+PROCESS_RATES_NAMEBREAK_LONG = {
+    "QR_AC": "Autoconversion\n(QR\\_AC)",
+    "QR_ACC": "Accretion\n(QR\\_ACC)",
+    "QNC_SC": "Cloud self-coll.\n(QNC\\_SC)",
+    "QNR_SC": "Raindrop self-coll.\n(QNR\\_SC)",
+    "QR_EVAP": "Rain evap.\n(QR\\_EVAP)",
+    "QI_HOMHET": "Het. ice nuc.\n(QI\\_HET)",
+    "QI_HOMHET_CQR": "Het. ice nuc.\n(QI\\_HET), CQR",
+    "QI_HOMHET_SCP": "Het. ice nuc.\n(QI\\_HET), SCP",
+    "QR_RF": "Rain freezing\n(QR\\_RF)",
+    "QR_MELT": "Rain melting\n(QR\\_MELT)",
+    "QX_RIMING": "Tot. riming\n(QX\\_RIMING)",
+    "QI_DEP": "Ice dep.\n(QI\\_DEP)",
+}
+
+# TIME_STEP_NAMES = {
+#     "inst_10min": "Inst., 10 min",
+#     "acc_1min":   "Acc., 1 min",
+#     "acc_10min":  "Acc., 10 min",
+#     "acc_30min":  "Acc., 30 min",
+# }
 TIME_STEP_NAMES = {
-    "inst_10min": "Inst., 10 min",
-    "acc_1min":   "Acc., 1 min",
-    "acc_10min":  "Acc., 10 min",
-    "acc_30min":  "Acc., 30 min",
+    "inst_10min": f"Instantaneous process rates, 10 min output time step",
+    "acc_1min": f"Accumulated process rates, 1 min output time step",
+    "acc_10min": f"Accumulated process rates, 10 min output time step",
+    "acc_30min": f"Accumulated process rates, 30 min output time step",
 }
 
 
@@ -149,8 +155,6 @@ REMAINING = [
 ]
 
 
-# TODO: rename to bar_plots_evaluation_results
-# TODO: include plot for PICP
 def bar_plots_evaluation_results(args, plot_type):
     """ Plot metric values (R², PICP) for different process rates and models for the combined evaluation.
 
@@ -165,47 +169,53 @@ def bar_plots_evaluation_results(args, plot_type):
 
     if plot_type == "selected":
         process_rates = SELECTED_CLASS
-        time_steps = ["inst_10min", "acc_1min", "acc_10min", "acc_30min"]
+        time_steps = ["inst_10min", "inst_10min_log", "acc_10min", "acc_10min_log"]
         bar_width, offset = 0.2, 0.2
     elif plot_type == "remaining":
         process_rates = REMAINING
-        time_steps = ["inst_10min", "acc_10min"]
+        time_steps = ["inst_10min", "inst_10min_log", "acc_10min", "acc_10min_log"]
         bar_width, offset = 0.3, 0.3
     elif plot_type == "conformal_prediction":
         process_rates = [
             "QR_AC", "QR_ACC", "QNC_SC", "QNR_SC", "QR_EVAP", "QI_HOMHET", "QI_HOMHET_SCP", "QR_RF",
             "QR_MELT", "QX_RIMING", "QI_DEP"
         ]
+        time_steps = ["inst_10min", "inst_10min_log", "acc_10min", "acc_10min_log"]
         bar_width, offset = 0.2, 0.2
-        ticks_process_rates = [
-            "Autoconversion", "Accretion", "Cloud droplet self-coll.", "Raindrop self-coll.", "Rain evap.",
-            "Het. ice nuc. (CQR)", "Het. ice nuc. (SCP)", "Rain freezing to ice", "Rain prod. by melting",
-            "Tot. riming", "Vapor dep. on ice"
-        ]
 
     colors = {
         "INST_10Min": make_rgb_transparent(colors_cmap[1], (1, 1, 1), 1.0),
         "ACC_10Min": make_rgb_transparent(colors_cmap[7], (1, 1, 1), 1.0),
     }
+    facecolors = [
+        make_rgb_transparent(colors["INST_10Min"], (1, 1, 1), 1.0),
+        make_rgb_transparent(colors["INST_10Min"], (1, 1, 1), 0.5),
+        make_rgb_transparent(colors["ACC_10Min"], (1, 1, 1), 1.0),
+        make_rgb_transparent(colors["ACC_10Min"], (1, 1, 1), 0.5),
+    ]
 
     fig_width = 24 / 2.54
-    fig_height = fig_width / (1 + np.sqrt(5))
+    fig_height = 1.2**2 * fig_width / (1 + np.sqrt(5))
     fig, ax = plt.subplots(
         1, 1, figsize=(fig_width, 1.2 * fig_height), layout="constrained"
     )
-    ha = "left" if len(process_rates) > 10 else "center"
 
     x = np.arange(len(process_rates))
     values = [[], [], [], []]
 
     for _, process_rate in enumerate(process_rates):
         for t, time_step in enumerate(time_steps):
+            if time_step in ["inst_10min_log", "acc_10min_log"]:
+                ts = time_step[:-4]
+            else:
+                ts = time_step
             if plot_type == "conformal_prediction":
                 suffix = "_scp" if process_rate == "QI_HOMHET_SCP" else "_cqr_qnn"
+                process_rate = process_rate.replace("QI_HOMHET_SCP", "QI_HOMHET")
             else:
                 suffix = ""
             filename = (
-                f"{args.data_path}/{time_step}/results/evaluation/d_{process_rate.lower()}"
+                f"{args.output_path}/{ts}/results/evaluation/d_{process_rate.lower()}"
                 + "_combined_evaluation"
                 + suffix
                 + ".txt"
@@ -214,43 +224,122 @@ def bar_plots_evaluation_results(args, plot_type):
                 with open(filename, "r") as f:
                     *_, last_line = f.readlines()
                 results = last_line.split()
-                if time_step in ["inst_10min", "acc_10min"]:
-                    values[t].append(float(results[-2]))
-                else:
+                if time_step in ["inst_10min", "acc_10min"] and plot_type != "conformal_prediction":
                     values[t].append(float(results[-1]))
+                elif time_step in ["inst_10min", "acc_10min"] and plot_type == "conformal_prediction":
+                    values[t].append(float(results[-4]))
+                else:
+                    values[t].append(float(results[-2]))
             except FileNotFoundError:
                 values[t].append(np.nan)
-    for t, time_step in enumerate(time_steps):
-        ax.bar(
-            x + offset*t, values[t], bar_width,
-            color=colors["R2"], label='$R^2$', edgecolor='black', linewidth=0.5, alpha=1.0 - t * 0.2
-        )
+    if plot_type == "conformal_prediction":
+        ax.bar(x + bar_width*0, values[0], bar_width, color=facecolors[0], hatch="//", edgecolor='black', linewidth=0.5)
+        ax.bar(x + bar_width*1, values[1], bar_width, color=facecolors[1], hatch="/", edgecolor='black', linewidth=0.5)
+        ax.bar(x + bar_width*2, values[2], bar_width, color=facecolors[2], hatch="//", edgecolor='black', linewidth=0.5)
+        ax.bar(x + bar_width*3, values[3], bar_width, color=facecolors[3], hatch="/", edgecolor='black', linewidth=0.5)
+    else:
+        for t, time_step in enumerate(time_steps):
+            if time_step in ["inst_10min_log", "acc_10min_log"]:
+                ax.bar(
+                    x + offset*t, values[t], bar_width, color=facecolors[t],
+                    label='$R^2$', edgecolor='black', hatch="\\\\"
+                )
+            else:
+                ax.bar(
+                    x + offset*t, values[t], bar_width,
+                    color=facecolors[t], label='$R^2$', edgecolor='black',
+                )
 
     ax.grid(alpha=0.25, axis='y')
-    ax.set_ylim(0, 1)
-    ax.set_yticks(np.arange(0, 1.1, 0.1))
-    ax.set_ylabel(r"$R^2$")
 
-    inst10_patch = mpatches.Patch(color=colors["R2"], alpha=1.0, label="Inst., 10 min")
-    acc10_patch = mpatches.Patch(color=colors["R2"], alpha=1.0-0.4, label="Acc., 10 min")
-    handles = [inst10_patch, acc10_patch]
-    if plot_type == "selected":
-        acc1_patch = mpatches.Patch(color=colors["R2"], alpha=1.0-0.2, label="Acc., 1 min")
-        acc30_patch = mpatches.Patch(color=colors["R2"], alpha=1.0-0.6, label="Acc., 30 min")
-        handles = [inst10_patch, acc1_patch, acc10_patch, acc30_patch]
+    if plot_type != "conformal_prediction":
+        ax.set_ylim(0, 1)
+        ax.set_yticks(np.arange(0, 1.1, 0.1))
+        ax.set_ylabel(r"$R^2$")
+        ax2 = ax.twinx()
+        ax2.set_ylim(0, 1)
+        ax2.set_yticks(np.arange(0, 1.1, 0.1))
+        ax2.set_ylabel(r"$R^2_\mathrm{{log}}$")
         ax.set_xlim(-bar_width, len(process_rates)-bar_width)
-        ax.set_xticks(x + 1.5*bar_width, [PROCESS_RATE_NAMES[pr] for pr in process_rates], ha=ha, fontsize=10)
+
+        inst_patch = mpatches.Patch(color=facecolors[0], label="Inst., 10 min")
+        acc10_patch = mpatches.Patch(color=facecolors[2], label="Acc., 10 min")
+        inst_log_patch = mpatches.Patch(
+            facecolor=facecolors[1],
+            edgecolor="black",
+            hatch="\\\\",
+            label="Inst., 10 min (log)",
+        )
+        acc10_log_patch = mpatches.Patch(
+            facecolor=facecolors[3],
+            edgecolor="black",
+            hatch="\\\\",
+            label="Acc., 10 min (log)",
+        )
+
     else:
         ax.set_xlim(-0.3, len(process_rates)-0.3)
-        ax.set_xticks(x + 0.15, [PROCESS_RATE_NAMES[pr] for pr in process_rates], fontsize=10)
+        ax.set_ylim(0, 100)
+        ax.set_yticks(np.arange(0, 110, 10))
+        ax.set_ylabel(r"PICP / \%")
+        ax.axhline(90, color='k', linestyle='--')
 
+        inst_patch = mpatches.Patch(facecolor=facecolors[0], edgecolor='black', hatch='/', label="Inst., 10 min")
+        acc10_patch = mpatches.Patch(facecolor=facecolors[2], edgecolor='black', hatch='/', label="Acc., 10 min")
+        inst_log_patch = mpatches.Patch(
+            facecolor=facecolors[1], edgecolor='black', hatch='//', label="Inst., 10 min (rounded)"
+        )
+        acc10_log_patch = mpatches.Patch(
+            facecolor=facecolors[3], edgecolor='black', hatch='//', label="Acc., 10 min (rounded)"
+        )
+
+    handles = [inst_patch, inst_log_patch, acc10_patch, acc10_log_patch]
+
+    if plot_type == "selected":
+        ax.set_xticks(
+            x + 0.18,
+            [PROCESS_RATES_NAMEBREAK_LONG[pr] for pr in process_rates],
+            rotation=-50,
+            fontsize=14,
+            y=0.01,
+        )
+    elif plot_type == "conformal_prediction":
+        ax.set_xlim(-0.3, len(process_rates)-0.3)
+        ax.set_xticks(
+            x + 0.15,
+            [
+                (
+                    PROCESS_RATES_NAMEBREAK_LONG["QI_HOMHET_CQR"]
+                    if pr == "QI_HOMHET"
+                    else PROCESS_RATES_NAMEBREAK_LONG[pr]
+                )
+                for pr in process_rates
+            ],
+            rotation=-50,
+            fontsize=14,
+            y=0.01,
+        )
+    else:
+        ax.set_xlim(-0.3, len(process_rates)-0.3)
+        ax.set_xticks(
+            x + 0.15,
+            process_rates,
+            rotation=-50,
+            fontsize=14,
+            y=0.01,
+        )
+
+    legend_pad = -0.08 if plot_type == "selected" else -0.12
     legend = fig.legend(
-        handles=handles, ncol=len(handles), loc='lower center', frameon=True,
-        bbox_to_anchor=(0.5, -0.15), bbox_transform=plt.gcf().transFigure
+        handles=handles, handlelength=1.2, handletextpad=0.4, columnspacing=1.0, ncol=len(handles),
+        loc='lower center', frameon=True, bbox_to_anchor=(0.5, legend_pad), bbox_transform=plt.gcf().transFigure
     )
-    suptitle = fig.suptitle("Combined evaluation", y=1.05, fontsize=20)
+    if plot_type == "conformal_prediction":
+        suptitle = fig.suptitle(r"Combined evaluation, prediction intervals ($\alpha=0.1$)", y=1.05, fontsize=20)
+    else:
+        suptitle = fig.suptitle("Combined evaluation, deterministic performance", y=1.05, fontsize=20)
     fig.savefig(
-        f"{args.output_path}/bar_plot_combined_evaluation_{plot_type}.pdf",
+        f"{args.plot_path}/bar_plot_combined_evaluation_{plot_type}.pdf",
         bbox_extra_artists=(legend, suptitle), bbox_inches='tight'
     )
     plt.clf()
@@ -266,10 +355,6 @@ def bar_plots_training_results(args, model_task):
         - relates to the process rates shown in the plot
 
     """
-
-    plt.rcParams.update({
-        "font.size": 12
-    })
 
     if model_task == "classification":
         process_rates = SELECTED_CLASS
@@ -305,7 +390,7 @@ def bar_plots_training_results(args, model_task):
         for model in models:
             metric_1_vals, metric_2_vals = [], []
             for _, process_rate in enumerate(process_rates):
-                filename = f"{args.data_path}/{time_step}/results/{model_task}/{model}_d_{process_rate.lower()}.txt"
+                filename = f"{args.output_path}/{time_step}/results/{model_task}/{model}_d_{process_rate.lower()}.txt"
                 try:
                     with open(filename, "r") as f:
                         *_, last_line = f.readlines()
@@ -347,7 +432,7 @@ def bar_plots_training_results(args, model_task):
         ticks_process_rates = [PROCESS_RATES_NAMEBREAK[pr] for pr in process_rates]
         ax[t].set_xlim(-bar_width, len(process_rates)-bar_width)
         ax[t].set_ylim(0, 1)
-        ax[t].set_xticks(x + bar_width_offset, ticks_process_rates, ha="center", fontsize=10)
+        ax[t].set_xticks(x + bar_width_offset, ticks_process_rates, ha="center", fontsize=14)
         ax[t].set_yticks(np.arange(0, 1.1, 0.1))
         (
             ax[t].set_ylabel(
@@ -368,23 +453,23 @@ def bar_plots_training_results(args, model_task):
         hatch_1_patch = mpatches.Patch(facecolor='white', edgecolor='black', hatch='//', label='$F_1$')
         hatch_2_patch = mpatches.Patch(facecolor='white', edgecolor='black', label='MCC')
         legend = fig.legend(
-            handles=[bl_patch, rf_patch, xgb_patch, nn_patch, hatch_1_patch, hatch_2_patch], ncol=6, loc='lower center',
-            frameon=True, bbox_to_anchor=(0.5, -0.05), bbox_transform=plt.gcf().transFigure
+            handles=[bl_patch, rf_patch, xgb_patch, nn_patch, hatch_1_patch, hatch_2_patch], handlelength=1.2,
+            handletextpad=0.4, columnspacing=1.0, ncol=6, loc='lower center', frameon=True,
+            bbox_to_anchor=(0.5, -0.05), bbox_transform=plt.gcf().transFigure
         )
     else:
         legend = fig.legend(
-            handles=[bl_patch, rf_patch, xgb_patch, nn_patch], ncol=4, loc='lower center', frameon=True,
-            bbox_to_anchor=(0.5, -0.05), bbox_transform=plt.gcf().transFigure
+            handles=[bl_patch, rf_patch, xgb_patch, nn_patch], handlelength=1.2, handletextpad=0.4, columnspacing=1.0,
+            ncol=4, loc='lower center', frameon=True, bbox_to_anchor=(0.5, -0.05), bbox_transform=plt.gcf().transFigure
         )
     suptitle = fig.suptitle(f"{model_task.capitalize()}", y=1.03, fontsize=20)
     fig.savefig(
-        f"{args.output_path}/bar_plot_results_{model_task}.pdf", bbox_extra_artists=(legend, suptitle),
+        f"{args.plot_path}/bar_plot_results_{model_task}.pdf", bbox_extra_artists=(legend, suptitle),
         bbox_inches='tight'
     )
 
 
 def bar_plots_appendix_results(args, plot_type):
-    # TODO: test if this works as intended
     """ Plot metric values (R²) for different process rates and models for the appendix comparison plots.
 
     Parameters
@@ -426,7 +511,7 @@ def bar_plots_appendix_results(args, plot_type):
     for model in models:
         R2 = []
         for _, process_rate in enumerate(process_rates):
-            filename = f"{args.data_path}/{time_step}/results/regression/{model}_d_{process_rate.lower()}.txt"
+            filename = f"{args.output_path}/{time_step}/results/regression/{model}_d_{process_rate.lower()}.txt"
             try:
                 with open(filename, "r") as f:
                     *_, last_line = f.readlines()
@@ -467,7 +552,7 @@ def bar_plots_appendix_results(args, plot_type):
         loc='lower center', frameon=True, bbox_to_anchor=(0.5, -0.05), bbox_transform=plt.gcf().transFigure
     )
     fig.savefig(
-        f"{args.output_path}/bar_plot_results_appendix_{plot_type}.pdf", bbox_extra_artists=(legend,),
+        f"{args.plot_path}/bar_plot_results_appendix_{plot_type}.pdf", bbox_extra_artists=(legend,),
         bbox_inches='tight'
     )
 
@@ -515,7 +600,7 @@ def plot_timesteps(args, task, plot_type):
         for model in models:
             metric_values = []
             for time_step in time_steps:
-                filename = f"{args.data_path}/{time_step}/results/{task}/{model}_d_{process_rate.lower()}.txt"
+                filename = f"{args.output_path}/{time_step}/results/{task}/{model}_d_{process_rate.lower()}.txt"
                 try:
                     with open(filename, "r") as f:
                         *_, last_line = f.readlines()
@@ -620,7 +705,7 @@ def plot_timesteps(args, task, plot_type):
     )
     suptitle = fig.suptitle(f"{task.capitalize()}", y=1.05, fontsize=20)
     fig.savefig(
-        f"{args.output_path}/plot_time_steps_{task}_{plot_type}.pdf",
+        f"{args.plot_path}/plot_time_steps_{task}_{plot_type}.pdf",
         bbox_extra_artists=(legend, suptitle), bbox_inches='tight'
     )
 
@@ -652,8 +737,11 @@ def plot_nmpiw(args):
 
     for i, process_rate in enumerate(process_rates):
         nmpiw, nmpiw_rounded = [], []
-        for time_step in time_steps:        
-            filename = f"{args.data_path}/{time_step}/evaluation/{args.process_rate}_combined_evaluation_cqr_qnn.txt" # TODO: path überprüfen
+        for time_step in time_steps:
+            filename = (
+                f"{args.output_path}/{time_step}/results/evaluation/"
+                f"d_{process_rate.lower()}_combined_evaluation_cqr_qnn.txt"
+            )
             try:
                 with open(filename, "r") as f:
                     *_, last_line = f.readlines()
@@ -683,7 +771,7 @@ def plot_nmpiw(args):
         ncol=4, loc='lower center', frameon=True, bbox_to_anchor=(0.5, -0.1), bbox_transform=plt.gcf().transFigure
     )
     fig.savefig(
-        f"{args.output_path}/plot_time_steps_nmpiw.pdf",
+        f"{args.plot_path}/plot_time_steps_nmpiw.pdf",
         bbox_extra_artists=(legend,), bbox_inches='tight'
     )
 
@@ -720,8 +808,9 @@ def feature_importances(args):
     indices = variable_labels.values()
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
+    print(params)
 
     fig_width = 24 / 2.54
     fig_height = 1.2 * fig_width / (1 + np.sqrt(5))
@@ -735,7 +824,7 @@ def feature_importances(args):
         params = params[process_rate]
         variables = params["input_variables"] + [f"{var}_prev" for var in params["variables_previous_timestep"]]
 
-        filename = f"{args.data_path}/acc_1min/results/regression/rf_feature_importance_d_{process_rate.lower()}.npz"
+        filename = f"{args.output_path}/acc_1min/results/regression/rf_feature_importance_d_{process_rate.lower()}.npz"
         if not os.path.exists(filename):
             print(f"Feature importance file not found: {filename}")
             continue
@@ -767,14 +856,14 @@ def feature_importances(args):
 
         ax[i].set_title(f"{PROCESS_RATE_NAMES_WIND[process_rate.replace('d_', '').upper()]}")
     xlabel = fig.text(0.5, -0.04, "Mean decrease in impurity", ha='center', va='center')
-    fig.savefig(f"{args.output_path}/feature_importances.pdf", bbox_extra_artists=(xlabel,), bbox_inches='tight')
+    fig.savefig(f"{args.plot_path}/feature_importances.pdf", bbox_extra_artists=(xlabel,), bbox_inches='tight')
 
 
 def plot_histograms(args, integration_mode, time_step):
     """ Plot true vs predicted histograms from pre-computed CSV files.
 
     The CSV files are generated during evaluation in combined_evaluation.py with src/utils.py/histograms()
-    and are stored in # TODO: add location of files
+    and are stored in ${OUTPUT_PATH}/results/evaluation/histograms.
 
     """
 
@@ -784,7 +873,7 @@ def plot_histograms(args, integration_mode, time_step):
     ]  # this order needs to be maintained for the order of the subplots (shared x-axis)
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
 
     fig_width = 24 / 2.54
@@ -804,7 +893,7 @@ def plot_histograms(args, integration_mode, time_step):
 
         for input_type, color in [("true_values", colors_cmap[0]), ("predicted_values", colors_cmap[13])]:
             csv_file = (
-                f"{args.data_path}/{integration_mode}_{time_step}/results/evaluation/histograms/"
+                f"{args.output_path}/{integration_mode}_{time_step}/results/evaluation/histograms/"
                 f"{process_rate}_logscale_histogram_{input_type}.csv"
             )
             if not os.path.exists(csv_file):
@@ -831,7 +920,7 @@ def plot_histograms(args, integration_mode, time_step):
         ax[i].set_xticks(ax[i].get_xticks()[::3], xtick_labels[::3], fontsize=8)
         ax[i].minorticks_on()
         ax[i].grid(alpha=0.25)
-        ax[i].set_title(f"{PROCESS_RATE_NAMES[process_rate.replace('d_', '').upper()]}")
+        ax[i].set_title(f"{PROCESS_RATES_NAMEBREAK_LONG[process_rate.replace('d_', '').upper()]}")
         ax[i].set_ylabel("Counts") if i % cols == 0 else None
         if i > cols * (rows - 1) - 1:
             ax[i].set_xlabel(r"$|\partial_t n_k^X|$") if i == 9 else ax[i].set_xlabel(r"$|\partial_t q_k^X|$")
@@ -841,9 +930,9 @@ def plot_histograms(args, integration_mode, time_step):
         handles=legend_handles, handlelength=1.2, handletextpad=0.4, columnspacing=1.0, ncol=2, loc='lower center',
         frameon=True, bbox_to_anchor=(0.5, -0.12), bbox_transform=plt.gcf().transFigure
     )
-    os.makedirs(f"{args.output_path}/histograms", exist_ok=True)
+    os.makedirs(f"{args.plot_path}/histograms", exist_ok=True)
     plt.savefig(
-        f"{args.output_path}/histograms/logscale_combined_evaluation_{integration_mode}_{time_step}.pdf",
+        f"{args.plot_path}/histograms/logscale_combined_evaluation_{integration_mode}_{time_step}.pdf",
         bbox_extra_artists=(legend,), bbox_inches='tight'
     )
     plt.clf()
@@ -852,15 +941,13 @@ def plot_histograms(args, integration_mode, time_step):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data_path", type=str, required=True)
-    parser.add_argument("--output_path", type=str, required=True, default="./outputs/plots")
-    parser.add_argument("--config", type=str, required=True, default="./config.json")
+    parser.add_argument("--output_path", type=str, required=True)
+    parser.add_argument("--plot_path", type=str, required=True, default="./outputs/plots")
+    parser.add_argument("--config", type=str, required=True, default="./configs")
     args = parser.parse_args()
-    os.makedirs(args.output_path, exist_ok=True)
+    os.makedirs(args.plot_path, exist_ok=True)
 
     # ----------Main figures---------- #
-    # TODO: include renames of functions
-    # TODO: maybe rename arguments
     # Fig. 5 (classification), Fig. 6 (regression)
     bar_plots_training_results(args, "classification")
     bar_plots_training_results(args, "regression")

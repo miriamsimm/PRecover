@@ -65,7 +65,7 @@ def main():
     set_seed(args.seed)
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
     params = params[args.process_rate]
     if args.integration_mode == "acc":

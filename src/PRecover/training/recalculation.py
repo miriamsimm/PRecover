@@ -869,7 +869,7 @@ def recalculation_d_qr_evap(X, variables):
     return qr_evap
 
 
-def recalculation_deposition(X, variables):
+def recalculation_d_qi_dep(X, variables):
     df = pd.DataFrame(X, columns=variables)
     rho = df["rho"].values  # [kg/m3]
     qi = df["qi"].values * rho
@@ -1035,17 +1035,14 @@ def main():
     args = parser.parse_args()
     set_seed(args.seed)
 
-    with open("config.json", "r") as f:
-        params = json.load(f)
-    params = params[args.process_rate]
-    variables = params["input_variables"]
-
     filename = (
-        f"{args.output_path}/preprocessed_datasets/recalculation/"
+        f"{args.output_path}/preprocessed_data/recalculation/"
         f"{args.process_rate}_{args.integration_mode}_{args.timestep}.npz"
     )
+    os.makedirs(f"{args.output_path}/preprocessed_data/recalculation", exist_ok=True)
+
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
     params = params[args.process_rate]
     if args.process_rate == "d_qr_rf":
@@ -1098,28 +1095,26 @@ def main():
     )
 
     if args.process_rate == "d_qr_ac":
-        y_pred = recalculation_d_qr_ac(X, variables)
+        y_pred = recalculation_d_qr_ac(X, variables[:-1])
     elif args.process_rate == "d_qnc_sc":
-        y_pred = recalculation_d_qnc_sc(X, variables)
+        y_pred = recalculation_d_qnc_sc(X, variables[:-1])
         y_pred = np.abs(y_pred)
     elif args.process_rate == "d_qr_acc":
-        y_pred = recalculation_d_qr_acc(X, variables)
+        y_pred = recalculation_d_qr_acc(X, variables[:-1])
     elif args.process_rate == "d_qnr_sc":
-        y_pred = recalculation_d_qnr_sc(X, variables)
+        y_pred = recalculation_d_qnr_sc(X, variables[:-1])
     elif args.process_rate == "d_qr_rf":
-        y_pred = recalculation_d_qr_rf(X, variables)
+        y_pred = recalculation_d_qr_rf(X, variables[:-1])
     elif args.process_rate == "d_qr_evap":
-        y_pred = recalculation_d_qr_evap(X, variables)
+        y_pred = recalculation_d_qr_evap(X, variables[:-1])
     elif args.process_rate == "d_qi_dep":
-        y_pred = recalculation_deposition(X, variables)
+        y_pred = recalculation_d_qi_dep(X, variables[:-1])
     elif args.process_rate == "d_qr_melt":
-        y_pred = recalculation_d_qr_melt(X, variables)
+        y_pred = recalculation_d_qr_melt(X, variables[:-1])
     else:
         raise ValueError(f"Unknown process rate: {args.process_rate}")
     compute_metrics(
         args, y, y_pred,
-        dataset="Evaluation",
-        filename_prefix="recalculation",
     )
     print(
         f"{args.process_rate} calculated: mean = {y_pred.mean()}, min = {y_pred.min()}, max = {y_pred.max()}, "

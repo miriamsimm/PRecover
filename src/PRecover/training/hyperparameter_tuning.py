@@ -74,7 +74,7 @@ def get_hyperparameters(args, num_combinations):
         else:
             remaining_combinations = num_combinations - len(completed_runs)
             print(
-                f"Found {len(completed_runs)} completed runs in log file."
+                f"Found {len(completed_runs)} completed runs in log file. "
                 f"Remaining hyperparameter combinations: {remaining_combinations}"
             )
 
@@ -104,9 +104,9 @@ def get_hyperparameters(args, num_combinations):
                 ["relu", "tanh"] if args.model_task == "regression" else ["relu"]
             )
             all_combinations = list(
-                itertools.product([
+                itertools.product(
                     num_nodes, num_layers, learning_rate, weight_decay, batch_size, loss, activation_function
-                ])
+                )
             )
 
             # Exclude memory-intensive combinations (see manuscript appendix)
@@ -119,22 +119,21 @@ def get_hyperparameters(args, num_combinations):
         elif args.model == "rf":
             all_combinations = list(
                 itertools.product(
-                    [
-                        [50, 100, 150, 200, 250, 300, 400, 500],  # n_estimators
-                        [10, 20, 30, 50, 70, 100],  # max_depth
-                        [2, 3, 4, 5, 8, 10, 12, 15, 20, 30, 50],  # min_samples_split
-                        [1, 2, 5, 7, 10],  # min_samples_leaf
-                        ["sqrt", "log2", 0.25, 0.5, 0.75, 1.0],  # max_features
-                        [0.5, 0.75, 1.0]  # max_samples,
-                    ]
+                    [50, 100, 150, 200, 250, 300, 400, 500],  # n_estimators
+                    [10, 20, 30, 50, 70, 100],  # max_depth
+                    [2, 3, 4, 5, 8, 10, 12, 15, 20, 30, 50],  # min_samples_split
+                    [1, 2, 5, 7, 10],  # min_samples_leaf
+                    ["sqrt", "log2", 0.25, 0.5, 0.75, 1.0],  # max_features
+                    [0.5, 0.75, 1.0]  # max_samples,
                 )
             )
+
             all_combinations = [c for c in all_combinations if not (c[0] >= 400 and c[1] == 100)]
             hyperparameter_list = random.sample(all_combinations, num_combinations)
 
         elif args.model == "xgb":
             all_combinations = list(
-                itertools.product([
+                itertools.product(
                     [150, 200, 250, 300, 400, 500],  # n_estimators
                     [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20],  # max_depth
                     [0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5],  # learning_rate
@@ -144,7 +143,7 @@ def get_hyperparameters(args, num_combinations):
                     [0.5, 0.6, 0.7, 0.8, 0.9, 1.0],  # colsample_bytree
                     [0.0, 0.01, 0.1, 0.5, 1.0, 5.0, 10.0, 20.0],  # reg_alpha
                     [0.1, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 20.0],  # reg_lambda
-                ])
+                )
             )
             hyperparameter_list = random.sample(all_combinations, num_combinations)
 
@@ -308,7 +307,7 @@ def main():
     parser.add_argument("--process_rate_name", type=str)
     parser.add_argument("--num_outputs", type=int)
     parser.add_argument("--threshold", type=float)
-    parser.add_argument("--finish_tuning", action='store_true')
+    parser.add_argument("--finish_tuning", type=str)
     args = parser.parse_args()
     set_seed(args.seed)
 
@@ -324,7 +323,7 @@ def main():
         args.current_process_rate = args.process_rate
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
     if args.process_rate.endswith("_wind"):
         params = params[args.process_rate]
@@ -364,7 +363,8 @@ def main():
     print(f"Subsampling data for faster hyperparameter tuning. Original number of samples: {X_train.shape[0]}.")
     X_train, y_train = subsample(X_train, y_train)
     X_val, y_val = subsample(X_val, y_val)
-    print(f"Subsampled number of samples: {X_train.shape[0]}.")
+    print(f"Subsampled number of samples (train): {X_train.shape[0]}.")
+    print(f"Subsampled number of samples (validation): {X_val.shape[0]}.")
 
     # Number of combinations: 50 for RF/NN, 300 for XGB (see paper appendix)
     num_combinations = 50 if args.model == "rf" or args.model == "nn" else 300
@@ -377,7 +377,7 @@ def main():
     elif args.model == "xgb":
         njobs = -1
 
-    if remaining_combinations == 0 or args.finish_tuning:
+    if remaining_combinations == 0 or args.finish_tuning == "True":
         print("No remaining hyperparameter combinations to test. Evaluate best result from log.")
     else:
         print(f"Remaining combinations: {remaining_combinations}, n_jobs: {njobs}")

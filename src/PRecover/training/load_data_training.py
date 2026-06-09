@@ -1,7 +1,7 @@
 # -------------------------------PRecover: load_data_training.py-------------------------------- #
 # Author: Miriam Simm                                                                            #
 # Email: miriam.simm@kit.edu                                                                     #
-# Description: : MPI/Dask-parallel data preparation for training and evaluation                  #
+# Description: MPI/Dask-parallel data preparation for training and evaluation                    #
 # Reads ICON NetCDF output → filters grid points → writes one .nc file per process rate and date #
 # ---------------------------------------------------------------------------------------------- #
 
@@ -66,7 +66,7 @@ def main():
         args.current_process_rate = args.process_rate
 
     config_path = Path(args.config).resolve()
-    with open(config_path, "r") as f:
+    with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
     if args.process_rate.endswith("_wind"):
         params = params[args.process_rate]
@@ -159,8 +159,7 @@ def main():
 
     # Apply time-bounds filter (all dates except dates of case studies)
     if args.date not in ("20180307", "20200903"):
-        config_bounds_path = Path(args.config).parent / "config_bounds.json"
-        with open(config_bounds_path, "r") as f:
+        with open(f"{config_path}/config_bounds.json", "r") as f:
             config_bounds = json.load(f)
         time_bounds_list = config_bounds[args.date]
         time_bounds_list = [tuple(bounds) for bounds in time_bounds_list]

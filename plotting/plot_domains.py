@@ -4,17 +4,8 @@
 # Description: Plotting scripts for the spatial domains of the two case studies:  #
 # - ICE-POP domain (accumulated precipitation, DOM02)                             #
 # - MOSAiC domain (sea ice fraction, DOM01)                                       #
+# Usage via scripts/create_plots.sh (adjust paths and parameters in the script).  #
 # ------------------------------------------------------------------------------- #
-# Usage:
-#   python -m plotting.plot_domains \
-#       --domain     icepop          # or: mosaic
-#       --extpar     <path-to-extpar-file>
-#       --data_path  <path-to-icon-run-directory>
-#       --output_path <output-directory>
-# =============================================================================
-
-# TODO: runscript schreiben
-# -needs name/path of grid file
 
 import argparse
 import cartopy.crs as ccrs
@@ -49,25 +40,16 @@ def plot_domain(args):
 
     """
 
-    domain = args.domain
-    # TODO: remove absolute paths -> link data repository and move data there
-    # TODO: set --extpar to the extpar file for the ICEPOP domain:
-    #       extpar_icon_grid_R19B07_DOM02_tiles.nc
-    # TODO: add args.extpar_file
-    # TODO: Add link to ICON directory? Should that be available on Zenodo? Then I dont have to add args.extpar_file and can just hardcode the path here.
-    if domain == "icepop":
-        # icon_grid = xr.open_dataset("/home/hk-project-aci/pz4990/extpar_dir_icepop/extpar_icon_grid_R19B07_DOM02_tiles.nc") # TODO: link data repository and move data there
-        icon_grid = xr.open_dataset(args.extpar_file) # TODO: maybe change
-        output = xr.open_mfdataset(f"{args.output_path}/NWP_LAM_DOM02*Z.nc") # TODO: add args.output_path -> ICON output
+    if args.domain == "icepop":
+        icon_grid = xr.open_dataset(args.extpar_path)
+        output = xr.open_mfdataset(f"{args.icon_input_path}/NWP_LAM_DOM02*Z.nc")
         z = output.tot_prec.values[-1, :] - output.tot_prec.values[0, :]
         boundaries = [0, 0.1, 1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 50, 80, 100]
         norm = mpl.colors.BoundaryNorm(boundaries, ncolors=len(boundaries)-1)
 
-    elif domain == "mosaic":
-        icon_grid = xr.open_mfdataset(args.extpar_file) # TODO: maybe change
-        # icon_grid = xr.open_mfdataset("/home/hk-project-aci/pz4990/extpar_dir_mosaic/extpar_iconR3B10_DOM01.nc")
-        # ice_data = xr.open_dataset("/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/mosaic/icon_run_20200903_acc_10min/ICONCONST_icongrid_DOM01.nc")
-        sea_ice_data = xr.open_dataset(f"{args.output_path}/ICONCONST_icongrid_DOM01.nc")
+    elif args.domain == "mosaic":
+        icon_grid = xr.open_mfdataset(args.extpar_path)
+        sea_ice_data = xr.open_dataset(f"{args.icon_input_path}/ICONCONST_icongrid_DOM01.nc")
         z = sea_ice_data.fr_seaice.values
         boundaries = [
             0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5,
@@ -76,15 +58,15 @@ def plot_domain(args):
         norm = mpl.colors.BoundaryNorm(boundaries, ncolors=len(boundaries) - 1)
 
     else:
-        raise ValueError(f"Unknown domain: {domain}. Choose 'icepop' or 'mosaic'.")
+        raise ValueError(f"Unknown domain: {args.domain}. Choose 'icepop' or 'mosaic'.")
 
     lon = np.rad2deg(icon_grid.clon.values)
     lat = np.rad2deg(icon_grid.clat.values)
     lon_min, lon_max = lon.min(), lon.max()
     lat_min, lat_max = lat.min(), lat.max()
-    print(f"{domain} domain — lon: [{lon_min:.2f}, {lon_max:.2f}], lat: [{lat_min:.2f}, {lat_max:.2f}]")
+    print(f"{args.domain} domain — lon: [{lon_min:.2f}, {lon_max:.2f}], lat: [{lat_min:.2f}, {lat_max:.2f}]")
 
-    if domain == "icepop":
+    if args.domain == "icepop":
         if args.projection == "lambert":
             lon_center = 0.5 * (lon_min + lon_max)
             lat_center = 0.5 * (lat_min + lat_max)
@@ -95,26 +77,21 @@ def plot_domain(args):
             )
         else:
             projection = ccrs.PlateCarree()
+        cmap = mpl.colors.ListedColormap(cm.navia(np.linspace(0, 1.0, len(boundaries) - 1))[::-1])
 
-        cmap = cm.navia.copy()
-        cmap = cmap(np.linspace(0, 1.0, len(boundaries) - 1))
-        cmap = mpl.colors.ListedColormap(cmap)
-
-    elif domain == "mosaic":
+    elif args.domain == "mosaic":
         lon, lat, z = (
             ccrs.NorthPolarStereo(central_longitude=0.0)
             .transform_points(ccrs.PlateCarree(), lon, lat, z)
             .T
         )
         projection = ccrs.NorthPolarStereo(central_longitude=0.0)
-
-        cmap = cm.oslo.copy()
-        cmap = cmap(np.linspace(0, 0.9, len(boundaries) - 1))
-        cmap = mpl.colors.ListedColormap(cmap)
+        cmap = mpl.colors.ListedColormap(cm.oslo(np.linspace(0, 0.9, len(boundaries) - 1)))
 
     fig_width = 12 / 2.54
+    fig_height = 0.8 * fig_width if args.domain == "mosaic" else fig_width
     fig, ax = plt.subplots(
-        figsize=(fig_width, fig_width),
+        figsize=(fig_width, fig_height),
         subplot_kw={"projection": projection},
         layout="constrained",
     )
@@ -124,7 +101,7 @@ def plot_domain(args):
     ax.coastlines(resolution="10m")
     ax.add_feature(cf.COASTLINE, linewidth=0.8, zorder=3)
 
-    if domain == "mosaic":
+    if args.domain == "mosaic":
         gl = ax.gridlines(
             draw_labels=True,
             x_inline=False,
@@ -159,7 +136,7 @@ def plot_domain(args):
         cbar.set_label("Sea ice fraction")
         ax.set_title("MOSAiC domain")
 
-    elif domain == "icepop":
+    elif args.domain == "icepop":
         gl = ax.gridlines(
             draw_labels=True,
             x_inline=False,
@@ -172,14 +149,14 @@ def plot_domain(args):
         )
         gl.xlabel_style = {'color': 'black', 'rotation': 0, 'ha': 'center'}
         gl.right_labels = gl.top_labels = False
-        cbar = fig.colorbar(im, ax=ax, orientation='vertical', pad=0.05, ticks=boundaries)
+        cbar = fig.colorbar(im, ax=ax, orientation='horizontal', pad=0.05, ticks=boundaries)
         cbar.set_ticklabels(
             ["0", "0.1", "1", "2", "3", "5", "8", "10", "15", "20", "30", "40", "50", "80", "100"]
         )
         cbar.set_label("Accumulated precipitation amount / mm")
         ax.set_title("ICE-POP domain")
 
-    fig_name = f"outputs/plots/{domain}_domain.png"
+    fig_name = f"{args.plot_path}/{args.domain}_domain.png"
     fig.savefig(fig_name, dpi=300, bbox_extra_artists=(gl,), bbox_inches="tight")
     plt.clf()
     plt.close()
@@ -187,18 +164,12 @@ def plot_domain(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--domain", type=str, required=True,
-                        choices=["icepop", "mosaic"],
-                        help="Case-study domain to plot.")
-    parser.add_argument("--extpar", type=str, required=True,
-                        help="Path to the extpar / ICON grid NetCDF file.")
-    parser.add_argument("--data_path", type=str, required=True,
-                        help="Path to the ICON run directory for the case study.")
-    parser.add_argument("--output_path", type=str, required=True,
-                        help="Directory where the output figure is saved.")
-    parser.add_argument("--projection", type=str, default="plate",
-                        choices=["plate", "lambert"],
-                        help="Map projection (default: plate).")
+    parser.add_argument("--date", type=str)
+    parser.add_argument("--domain", type=str)
+    parser.add_argument("--extpar_path", type=str)
+    parser.add_argument("--projection")
+    parser.add_argument("--icon_input_path", type=str)
+    parser.add_argument("--plot_path", type=str)
     args = parser.parse_args()
     plot_domain(args)
 

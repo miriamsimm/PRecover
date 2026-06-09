@@ -3,17 +3,8 @@
 # Email: miriam.simm@kit.edu                                                               #
 # Description: Plotting script for 24 h accumulated precipitation from DWD RADOLAN-SF data #
 #              over the ICON-D2 domain as a spatial map.                                   #
-#
-# Note: This script requires wradlib (https://wradlib.org).
-#
+# Note: This script requires wradlib (https://wradlib.org).                                #
 # ---------------------------------------------------------------------------------------- #
-# Usage:
-#   python -m plotting.plot_radolan \
-#       --radolan_start  <path/to/raa01-sf_10000-2306222350-dwd---bin> \
-#       --radolan_end    <path/to/raa01-sf_10000-2306232350-dwd---bin> \
-#       --output_path    <output-directory>
-
-# TODO: runscript schreiben
 
 import argparse
 import cartopy.crs as ccrs
@@ -117,25 +108,16 @@ def plot_radolan(args):
     )
     cbar.set_label("Accumulated precipitation amount / mm")
     ax.set_title("ICON-D2 domain")
-    fig_name = "outputs/plots/radolan_icond2.png"  # TODO: unsure if this path works
+    fig_name = f"{args.plot_path}/radolan_icond2.png"
     fig.savefig(fig_name, dpi=300, bbox_extra_artists=(gl,), bbox_inches="tight")
     plt.clf()
     plt.close()
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Plot 24 h accumulated precipitation from RADOLAN-SF data."
-    )
-    parser.add_argument(
-        "--radolan_file", type=str, required=True,
-        help="Path to the RADOLAN-SF file at the end of the 24 h period "
-             "(e.g. raa01-sf_10000-2306232350-dwd---bin).",
-    )
-    parser.add_argument(
-        "--output_path", type=str, required=True,
-        help="Directory where the output PNG is saved.",
-    )
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--radolan_file", type=str)
+    parser.add_argument("--plot_path", type=str)
     args = parser.parse_args()
     plot_radolan(args)
 

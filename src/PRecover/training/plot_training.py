@@ -43,7 +43,7 @@ def pdf_plot(args, y_true, y_pred):
     plt.legend(loc="best")
     plt.title(f"{args.process_rate_name}")
     plt.savefig(
-        f"{args.plot_path}/{args.process_rate}_pdf_plot.pdf",
+        f"{args.plot_path}/{args.process_rate}_pdf_plot_{args.model}.pdf",
         dpi=300, bbox_inches="tight"
     )
     plt.clf()
@@ -77,7 +77,7 @@ def scatter_plot(args, y_true, y_pred):
         pass
     ax.set_title(f"{args.process_rate_name}")
     plt.savefig(
-        f"{args.plot_path}/{args.current_process_rate}_scatter_plot.png",
+        f"{args.plot_path}/{args.current_process_rate}_scatter_plot_{args.model}.png",
         dpi=300, bbox_inches="tight"
     )
     plt.clf()
@@ -118,7 +118,7 @@ def hexbin_scatter_plot(args, y_true, y_pred):
         ax.yaxis.set_major_locator(mpl.ticker.LogLocator(base=10.0, numticks=4))
         ax.set_title(f"{args.process_rate_name}")
         plt.savefig(
-            f"{args.plot_path}/{args.process_rate}_hexbin_plot.png",
+            f"{args.plot_path}/{args.process_rate}_hexbin_plot_{args.model}.png",
             dpi=300, bbox_inches="tight"
         )
         plt.clf()
@@ -141,7 +141,7 @@ def confusion_matrix_plot(args, y_true, y_pred):
     ax.set_xlabel("Predicted label")
     ax.set_ylabel("True label")
     plt.savefig(
-        f"{args.plot_path}/{args.process_rate}_confmat.pdf",
+        f"{args.plot_path}/{args.process_rate}_confmat_{args.model}.pdf",
         dpi=300, bbox_inches="tight"
     )
     plt.clf()

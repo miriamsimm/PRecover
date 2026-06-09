@@ -58,13 +58,13 @@ MPR_recovery/
 │   ├── plot_domains.py        #   Domain maps of case studies (ICE-POP, MOSAiC)
 │   └── plot_radolan.py        #   RADOLAN plot on ICON-D2 domain
 │
-├── scripts/                   # SLURM batch submission scripts  # TODO: überprüfen
+├── scripts/                   # SLURM batch submission scripts
 │   ├── run_training.sh        #   Script for training (data loading → pre-processing → tuning → training)
 │   ├── run_evaluation.sh      #   Script for combined evaluation (including prediction intervals)
 │   ├── run_prediction.sh      #   Script to run prediction on new ICON output
 │   ├── run_recalculation.sh   #   Script to run recalculation baseline
 │   ├── run_visualisation.sh   #   Script to generate vertical-profile and spatial-distribution plots
-│   └── create_plots.sh        #   Script to generate publication figures (plot_results.py) # TODO: ändern
+│   └── create_plots.sh        #   Script to generate publication figures (plot_results.py)
 │
 ├── src/PRecover/              # Main package
 │   ├── models.py              #   ML model classes (NN, RF, XGB, BaselineModel)
@@ -90,19 +90,39 @@ MPR_recovery/
 └── LICENSE
 ```
 
-## Data
+## Data and directory structure
+Rwo workspaces are required, configured with the variables `ICON_INPUT_WS` and `OUTPUT_WS` in the run scripts: one workspace containing the ICON model output and a workspace where the output is written to. The structure of the output workspace is created automatically. The case study data can be located in a separate third workspace or inside the ICON model output workspace.
 
-Expected directory layout on disk (set via `--data_path` / `--output_path`):
+#### ICON model output workspace
+```
+<ICON_INPUT_PATH>/                                        # Workspace containing the ICON model output
+├── icon_run_<DATE_<INTEGRATION_MODE>_<OUTPUT_TIMESTEP>/  # One directory per simulated day
+│   ├── NWP_LAM_DOM01_<DATETIME>Z.nc                      #   ICON state variables (inputs)
+│   ├── NWP_LAM_DOM01_<DATETIME>Z_rates.nc                #   ICON micropysical process rates (targets)
+│   └── ICONCONST_icongrid_DOM01.nc                       #   Grid information
+└── icon_init_<DATE>/                                     # Input data directory for each simulated day
+```
+
+#### Output workspace
+All output is written to `<OUTPUT_PATH>/<INTEGRATION_MODE>_<OUTPUT_TIMESTEP>/`. Where applicable, each subdirectory is further divided into `classification/`, `regression/` and `recalculation/`.
 
 ```
-<data_path>/
-└── icon_run_<DATE>_<MODE>_<TIMESTEP>/
-    ├── NWP_LAM_DOM01_<DATETIME>Z.nc         # ICON state variables (inputs)
-    └── NWP_LAM_DOM01_<DATETIME>Z_rates.nc   # ICON process rates
+<OUTPUT_PATH>/                              # Workspace for output
+└── <INTEGRATION_MODE>_<OUTPUT_TIMESTEP>/   #   Directory for each simulated day
+    ├── configs                             #     ML model hyperparameters (one .yml per process rate)
+    ├── conformal_prediction                #     Conformal prediction output and results
+    ├── datasets                            #     Generated datasets from ICON model output (.nc files)
+    ├── hyperparameter_tuning               #     Log files and hyperparameter lists
+    ├── plots                               #     Diagnostic plots generated during training
+    ├── preprocessed_data                   #     Preprocessed data (.npz files)
+    ├── results                             #     Evaluation results (.txt files) and histogram data (.csv files)
+    ├── saved_models                        #     Trained model weights and checkpoints
+    ├── slurm_files                         #     Slurm output files (.txt files)
+    └── tmp                                 #     Temporary runscripts
 ```
 
 ## Installation
-If you want to use the code, start with  # TODO: verify this
+If you want to use the code, start with
 ```sh
 $ git clone https://github.com/miriamsimm/MPR_recovery.git
 $ cd MPR_recovery
