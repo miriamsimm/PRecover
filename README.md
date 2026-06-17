@@ -1,15 +1,11 @@
 # PRecover: Process Rate Recovery with Machine Learning
 
-<!-- TODO: add DOI badge once Zenodo record is created -->
-<!-- [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX) -->
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19114989.svg)](https://doi.org/10.5281/zenodo.19114989)
 
 This repository contains the source code of PRecover, a machine learning based method
 for the recovery of microphysical process rates in the Seifert and Beheng two-moment microphysics (Seifert and Beheng, 2006) scheme from ICON model output. The corresponding preprint *"PRecover 0.1: Process Rate Recovery with Machine Learning"* is available on arXiv and submitted to *Geoscientific Model Development*.
 
-The output of the ICON model simulations (https://www.icon-model.org) used for training and evaluation as well as the trained models and the archived version of the repository are available on **[Zenodo](link)**.
-- [Code archive](link)
-- [Datasets](link)
-- [Trained models](link)
+The exact version of the model used to produce the results used in this paper is archived on Zenodo under DOI <https://doi.org/10.5281/zenodo.19114989>, as are input data and scripts to run the model and produce the plots for all the simulations presented in this paper. The code is also publicly available in the GitHub repository <https://github.com/miriamsimm/MPR_recovery>. The source code of the ICON model is available under the BSD-3C open source license at <https://www.icon-model.org>.
 
 <br />
 <p align="center">
@@ -24,11 +20,9 @@ The output of the ICON model simulations (https://www.icon-model.org) used for t
 
 If you use this repository in your work, please cite:
 
-<!-- TODO: insert preprint citation once available -->
-> Simm, M. et al. (2025). *PRecover: ...* Preprint available at ...
+> Simm, M. et al. (2026). *PRecover 1.0: Process Rate Recovery with Machine Learning* Preprint available at ...
 
-<!-- TODO: insert Zenodo citation once available -->
-> Simm, M. (2025). *PRecover* [Software]. Zenodo. https://doi.org/10.5281/zenodo.XXXXXXX
+> Simm, M. (2025). *PRecover* [Software]. Zenodo. <https://doi.org/10.5281/zenodo.19114989>
 
 ## Authors
 

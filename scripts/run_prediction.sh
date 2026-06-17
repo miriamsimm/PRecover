@@ -64,7 +64,7 @@ VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
 # INSERT: set the job runtimes (adjust based on the expected runtime and available resources)
 RUNTIME_LOAD_DATA="04:00:00"
-RUNTIME_PREDICTION="18:00:00"
+RUNTIME_PREDICTION="08:00:00"
 
 # INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
 # If you want to use case study data, set the ICON_INPUT_PATH accordingly
