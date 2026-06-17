@@ -29,26 +29,23 @@ source ${HOME}/Jupyter_Modules_2025/bin/activate
 # If you want to use case study data, set the ICON_INPUT_PATH accordingly
 # IMPORTANT: The scripts assume that inside the ICON_INPUT_PATH, the data is organized in subdirectories named "icon_run_DATE_INTEGRATION_MODE_TIMESTEP" (e.g. "icon_run_20230623_inst_10min") and "icon_init_DATE" (e.g. "icon_init_20230623"). Please make sure that your data is organized in this way.
 if [[ $DOMAIN = "icepop" ]]; then
-	ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop/icon_run_20180307_acc_10min"
-    EXTPAR_PATH="/home/hk-project-aci/pz4990/extpar_dir_icepop/extpar_icon_grid_R19B07_DOM02_tiles.nc"
+	ICON_INPUT_PATH="" # Example: /.../...-PRecover_case_studies/icepop/icon_run_20180307_acc_10min"
+    EXTPAR_PATH="../ICON_data/extpar/extpar_icon_grid_R19B07_DOM02_tiles.nc"
 elif [[ $DOMAIN = "mosaic" ]]; then
-    ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/mosaic/icon_run_20200903_acc_10min"
-    EXTPAR_PATH="/home/hk-project-aci/pz4990/extpar_dir_mosaic/extpar_iconR3B10_DOM01.nc"
+    ICON_INPUT_PATH="" # Example: /.../...-PRecover_case_studies/mosaic/icon_run_20200903_acc_10min"
+    EXTPAR_PATH="../ICON_data/extpar/extpar_iconR3B10_DOM01.nc"
 else
-	if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
-		ICON_INPUT_PATH="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
-	else
-		ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-icon_output"
-	fi
+	ICON_INPUT_PATH="" # Example: /.../...-icon_output"
 fi
 
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"
+OUTPUT_WS=""  # INSERT: Output workspace
+# Example: "/.../...-output_microphysical_analysis"
 OUTPUT_PATH="${OUTPUT_WS}"
 PLOT_PATH="../outputs/plots"
 CONFIG="../configs/"
 
 # INSERT: file of radolan data, example for 23.06.2023, 23:50 UTC:
-RADOLAN_FILE="/lsdf/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/RADOLAN_data/raa01-sf_10000-2306232350-dwd---bin"
+RADOLAN_FILE="../RADOLAN_data/raa01-sf_10000-2306232350-dwd---bin"
 
 if [ "$PLOT" = "domains" ]; then
     python ../plotting/plot_domains.py \

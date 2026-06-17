@@ -146,7 +146,7 @@ def binned_PICP_NMPIW(
     print(f"Bins: {bins}, number of bins: {len(bins)-1}")
     index = np.digitize(y_true, bins) - 1
     bin_centers, PICP, NMPIW, PICP_rounded, NMPIW_rounded = [], [], [], [], []
-    for i in range(n_bins):
+    for i in range(len(bins)-1):
         mask = index == i
         if len(mask) > 0:
             try:

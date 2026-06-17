@@ -80,7 +80,7 @@ def main():
     }[args.timestep]
 
     duration = 12 * 3600 if args.domain == "mosaic" else 24 * 3600
-    start = datetime.strptime(args.date + ("040000" if args.domain == "mosaic" else "000000"), "%Y%m%d_%H%M%S")
+    start = datetime.strptime(args.date + ("040000" if args.domain == "mosaic" else "000000"), "%Y%m%d%H%M%S")
     list_of_times = [
         (
             start + timedelta(seconds=t)

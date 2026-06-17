@@ -1,0 +1,165 @@
+test -r /etc/ksh.kshrc && . /etc/ksh.kshrc
+# "set -x" prints executed shell commands on screen, "set +x" disables it
+set -x
+
+# ----------------------------------------------------------------------
+# SETTINGS
+# ----------------------------------------------------------------------
+MAIL_USER=""
+PARTITION=""
+JOB_TIME="" # Ex. 00:02:00
+ACCOUNT=""
+
+export OMP_NUM_THREADS=1
+export NC_BLOCKSIZE=32mb
+export F_PROGINF=DETAIL
+export MPIPROGINF=ALL_DETAIL
+ulimit -a
+ulimit -s unlimited
+
+# SETTINGS: DIRECTORIES AND INPUT/OUTPUT FILE NAMES --------------------------
+
+# "20220117 20220216 20220315 20220415 20220519 20220616 20220717 20220819 20220916 20221018 20221117 20221216 20230121 20230223 20230325 20230423 20230522 20230623 20230723"
+dates="20230623"
+ 
+for INOUT_DATE in $dates ; do
+echo ${INOUT_DATE}
+
+# directory containing DWD icon tools binaries
+ICONTOOLS_DIR="" # path to ICON tools
+
+# file name of input grid
+INGRID='../grid_dir/icon_grid_0027_R03B08_N02.nc'
+
+# file name of limited-area (output) grid
+LOCALGRID="../grid_dir/icon_grid_0044_R19B07_L.nc"
+
+# directory containing data files which shall be mapped to limited-area grid
+DATADIR=""
+# Example: /.../...-icon_output/icon_input'
+DATAFILE="${DATADIR}/iefff00000000.${INOUT_DATE}00"
+echo ${DATAFILE}
+
+# output directory for extracted boundary data
+OUTDIR=""
+# Example: "/.../...-icon_output/icon_init_${INOUT_DATE}"
+
+#-----------------------------------------------------------------------------
+
+BINARY_ICONSUB=iconsub
+BINARY_REMAP=iconremap
+AUXGRID=auxgrid
+
+#-----------------------------------------------------------------------------
+# Remap initial data onto local (limited-area) grid
+#-----------------------------------------------------------------------------
+
+mkdir -p ${OUTDIR}
+
+script_name=$(basename -- "$0")
+cp $script_name ${OUTDIR}/
+cd ${OUTDIR}
+
+set +x
+cat > NAMELIST_ICONREMAP_FIELDS << EOF_2A
+&input_field_nml
+ inputname      = "HHL"         
+ outputname     = "HHL"  
+ ! outputname     = "z_ifc"          
+ intp_method    = 3
+/
+EOF_2A
+
+# NOTE: soil moisture is converted directly. To avoid unecessary artefacts 
+# it is suggested to remap the soil moisture index (SMI) and then transfer 
+# it back to W_SO. However, SMI is not yet available as an output variable from ICON. 
+# optional: TKE
+# since 2018-03-14:
+for field in U V W T P QV QC QI QR QS T_G T_ICE H_ICE T_MNW_LK T_WML_LK H_ML_LK T_BOT_LK C_T_LK QV_S T_SO W_SO W_SO_ICE FR_LAND FR_ICE FRESHSNW Z0 SMI; do
+# older cases, but H_SNOW is mandatory:
+#for field in U V W T P QV QC QI QR QS T_G T_ICE H_ICE T_MNW_LK T_WML_LK H_ML_LK T_BOT_LK C_T_LK QV_S T_SO W_SO W_SO_ICE FR_LAND FR_ICE FRESHSNW; do
+cat >> NAMELIST_ICONREMAP_FIELDS << EOF_2B
+!
+&input_field_nml
+ inputname      = "${field}"         
+ outputname     = "${field}"          
+ intp_method    = 3
+ ! init_val = 0.0 ! Tipp von AM
+/
+EOF_2B
+done
+
+# since 2018-03-14:
+for field in T_SNOW RHO_SNOW W_SNOW H_SNOW W_I; do
+# older cases, but H_SNOW is mandatory:
+#for field in T_SNOW RHO_SNOW W_SNOW W_I; do
+cat >> NAMELIST_ICONREMAP_FIELDS << EOF_2C
+!
+&input_field_nml
+ inputname      = "${field}"         
+ outputname     = "${field}"
+ var_in_mask    = "FR_LAND"
+ intp_method    = 3
+ ! init_val = 0.0 ! Tipp von AM
+/
+EOF_2C
+done
+
+cat >> NAMELIST_ICONREMAP_FIELDS << EOF_2D
+!&input_field_nml
+! inputname      = "DEN"         
+! outputname     = "rho"          
+! intp_method    = 3
+!/
+EOF_2D
+
+set -x
+cat NAMELIST_ICONREMAP_FIELDS
+
+#-----------------------------------------------------------------------------
+# loop over file list:
+# echo ${DATAFILELIST}
+# for datafilename in ${DATAFILELIST} ; do
+
+datafilename=${DATAFILE}
+datafile="${datafilename##*/}"  # get filename without path
+outdatafile=${datafile%.*}      # get filename without suffix
+
+cat > NAMELIST_ICONREMAP << EOF_2E
+&remap_nml
+ in_grid_filename  = '${INGRID}'
+ in_filename       = '${DATADIR}/${datafile}'
+ in_type           = 2
+ out_grid_filename = '${LOCALGRID}'
+ out_filename      = '${OUTDIR}/${outdatafile}.nc'
+ out_type          = 2
+ out_filetype      = 4
+ l_have3dbuffer    = .false.
+ ncstorage_file    = "ncstorage.tmp"
+/
+EOF_2E
+
+cat > job_remap_ini << ENDFILE
+#!/bin/bash -l
+# SBATCH --constraint=LSDF
+
+cd ${OUTDIR}
+
+
+module purge
+# no mpi: module add compiler/intel/19.1 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# with mpi: module add compiler/intel/19.1 mpi/impi/2020 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# module add compiler/intel/2022.0.2 mpi/impi/2021.5.1 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.25.0
+module add DWD_ICON_Tools eccodes-2.31.0_i22_ompi40
+
+mpirun ${ICONTOOLS_DIR}/${BINARY_REMAP} -v --remap_nml NAMELIST_ICONREMAP --input_field_nml NAMELIST_ICONREMAP_FIELDS 2>&1
+  
+ENDFILE
+
+ chmod +x job_remap_ini
+ sbatch -A ${ACCOUNT} --partition ${PARTITION} -N 1 --ntasks-per-node=1 --time=${JOB_TIME} --mail-user=${MAIL_USER} --job-name=remap_ini --output=remap_ini.out ${OUTDIR}/job_remap_ini
+
+done
+
+exit
+#-----------------------------------------------------------------------------

@@ -1,0 +1,350 @@
+#! /bin/ksh
+#-----------------------------------------------------------------------------
+#
+# Example run script for the ICON remapping tool
+# 10/2013 : F. Prill, DWD
+#
+#-----------------------------------------------------------------------------
+
+###########################################################################
+###  YOU MUST CHANGE THIS 1. PART                                       ###
+###                                                                     ###
+###  this default settings use an IFS analysis grib file for            ###
+###  2016/07/01 00 UTC and a global ICON grid file for R2B04            ###
+###                                                                     ###
+###  for your own IFS analysis files and ICON grid files you must adapt ###
+###  INOUT_DATE                                                         ###
+###  IN_DATADIR  (+ IN_IFS_FILENAME)                                    ###
+###  OUT_GRIDDIR (+ OUT_GRID and OUT_GRID_FILENAME)                     ###
+###########################################################################
+
+# your e-mail address to receive notification when job has finished
+EMAIL=""
+PARTITION=""
+NUM_NODES="" # E.g. 1
+NUM_TASKS_PER_NODE="" # E.g. 76
+JOB_TIME="" # E.g. 00:30:00
+ACCOUNT=""
+
+dates="2018030700 2018030706 2018030712 2018030718 2018030800 2018030806 2018030812 2018030818 2018030900"
+
+for INOUT_DATE in $dates ; do
+
+# directory containing the IFS input file
+IN_DATADIR=""
+
+# name of the IFS input file, must be available in ${IN_DATADIR}
+IN_IFS_FILENAME="ifs_initicon_${INOUT_DATE}.grb"
+
+# directory containing the target ICON grid file
+OUT_GRIDDIR="../grid_dir"
+
+# ICON grid: format=RxByy_DOMzz #iconR<nroot>B<jlev>_DOM<idom>.nc
+OUT_GRID="R19B08_DOM03"
+# OUT_GRID="R19B07_L"
+
+# name of the target ICON grid file, must be available in ${OUT_GRIDDIR}
+OUT_GRID_FILENAME="icon_grid_${OUT_GRID}.nc"
+# OUT_GRID_FILENAME="icon_grid_0044_${OUT_GRID}.nc"
+
+###########################################################################
+### END OF THE 1. PART                                                  ###
+###########################################################################
+
+
+###########################################################################
+###  YOU MIGHT CHANGE THIS 2. PART                                      ###
+###########################################################################
+
+# output directory (will be created if not existing)
+OUT_DATADIR=
+# Example: "/.../...-PRecover_case_studies/icepop/icon_init"
+
+# name of the output file (will be created in ${OUT_DATADIR})
+OUT_FILENAME="ifs_remap_${OUT_GRID}_${INOUT_DATE}.nc"
+
+###########################################################################
+### END OF THE 2. PART                                                  ###
+###########################################################################
+
+###########################################################################
+###########################################################################
+###########################################################################
+###  DO NOT CHANGE ANYTHING BELOW                                       ###
+###########################################################################
+###########################################################################
+###########################################################################
+
+#-----------------------------------------------------------------------------
+# some environment settings
+#-----------------------------------------------------------------------------
+set -x
+export OMP_NUM_THREADS=1
+export NC_BLOCKSIZE=32mb
+export F_PROGINF=DETAIL
+export MPIPROGINF=ALL_DETAIL
+
+BASEDIR="" # Directory where ICONTOOLS is located
+
+#-----------------------------------------------------------------------------
+# the directories for the experiment will be created, if not already there
+#-----------------------------------------------------------------------------
+if [ ! -d $OUT_DATADIR ]; then
+    mkdir -p $OUT_DATADIR
+fi
+
+script_name=$(basename -- "$0")
+cp $script_name $OUT_DATADIR/
+
+cd $OUT_DATADIR
+
+#-----------------------------------------------------------------------------
+# create the job script
+#-----------------------------------------------------------------------------
+cat > ifsremap_${INOUT_DATE}.sh << EOF_ifsremap
+#!/bin/bash -l
+
+module purge
+# no mpi: module add compiler/intel/2023.1.0 lib/netcdf/4.9_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.9_serial lib/eccodes/2.22.0
+# with mpi:
+# module --ignore_cache add compiler/intel/2023.1.0 mpi/openmpi/5.0 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.6_serial lib/eccodes/2.32.0 numlib/mkl/2022.0.2
+module add compiler/intel/2022.0.2 mpi/openmpi/4.0 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.6_serial lib/eccodes/2.25.0 numlib/mkl/2022.0.2
+
+# mehr Output zur Fehlersuche: -vv oder -vvv
+mpirun -v ${BASEDIR}/iconremap_mpi --remap_nml iconremap_${INOUT_DATE}.nml
+
+EOF_ifsremap
+#
+
+#-----------------------------------------------------------------------------
+# namelist definition
+#-----------------------------------------------------------------------------
+cat > iconremap_${INOUT_DATE}.nml << EOF_REMAP_NML
+! REMAPPING NAMELIST FILE
+!
+&remap_nml
+ in_grid_filename   = "${IN_DATADIR}/${IN_IFS_FILENAME}"
+ in_filename        = "${IN_DATADIR}/${IN_IFS_FILENAME}"
+ in_type           = 1
+ !
+ out_grid_filename  = "${OUT_GRIDDIR}/${OUT_GRID_FILENAME}"
+ out_filename       = "${OUT_DATADIR}/${OUT_FILENAME}"
+ out_type          = 2
+ !
+ out_filetype      = 4
+ !
+! s_maxsize         = 5000000
+ !
+ lsynthetic_grid   = .FALSE.
+/
+! DEFINITION FOR INPUT DATA FIELD
+!
+&input_field_nml  ! temperature
+ inputname      = "T"         
+ outputname     = "T"          
+ code           = 130     
+ intp_method    = 3
+/
+&input_field_nml  ! horiz. wind comp. u
+ inputname      = "U" , "V"        
+ outputname     = "VN"
+ code           = 131 
+ intp_method    = 3
+/
+&input_field_nml  ! vertical velocity
+ inputname      = "OMEGA" 
+ outputname     = "W"
+ code           = 135
+ intp_method    = 3
+/
+&input_field_nml  ! surface pressure
+ inputname      = "LNSP"
+ outputname     = "LNPS" 
+ code           = 152
+ intp_method    = 3
+/
+&input_field_nml  ! geopotential
+ inputname      = "Z"
+ outputname     = "GEOP_SFC" 
+ code           = 129
+ intp_method    = 3
+/
+&input_field_nml  ! geopotential
+ inputname      = "FI"
+ outputname     = "GEOP_ML" 
+ code           = 129
+ intp_method    = 3
+/
+&input_field_nml  ! specific humidity
+ inputname      = "QV"
+ outputname     = "QV" 
+ code           = 133
+ intp_method    = 3
+/
+&input_field_nml  ! cloud liquid water content
+! inputname      = "param83.1.0"
+ inputname      = "CLWC"
+ outputname     = "QC" 
+ code           = 246
+ intp_method    = 3
+/
+&input_field_nml  ! cloud ice content
+!inputname      = "param84.1.0"
+ inputname      = "CIWC"
+ outputname     = "QI" 
+ code           = 247 
+ intp_method    = 3
+/
+&input_field_nml  ! rain water content
+!inputname      = "param85.1.0"
+ inputname      = "CRWC"
+ outputname     = "QR" 
+ code           = 75 
+ intp_method    = 3
+/
+&input_field_nml  ! snow water content
+!inputname      = "param86.1.0"
+ inputname      = "CSWC"
+ outputname     = "QS" 
+ code           = 76
+ intp_method    = 3
+/
+&input_field_nml  ! snow temperature
+ inputname      = "TSN"
+ outputname     = "T_SNOW" 
+ code           = 238
+ intp_method    = 3
+/
+&input_field_nml  ! water content of snow
+ inputname      = "SD"
+ outputname     = "W_SNOW" 
+ code           = 141
+ intp_method    = 3
+/
+&input_field_nml  ! density of snow
+ inputname      = "RSN"
+ outputname     = "RHO_SNOW" 
+ code           = 33
+ intp_method    = 3
+/
+&input_field_nml  ! snow albedo
+ inputname      = "ASN"
+ outputname     = "ALB_SNOW" 
+ code           = 32
+ intp_method    = 3
+/
+&input_field_nml  ! skin temperature
+ inputname      = "SKT"
+ outputname     = "SKT" 
+ code           = 235
+ intp_method    = 3
+/
+&input_field_nml  ! sea surface temperature
+ inputname      = "SST"
+ outputname     = "SST" 
+ code           = 34
+ intp_method    = 3
+/
+&input_field_nml  ! soil temperature level 1
+ inputname      = "STL1"
+ outputname     = "STL1" 
+ code           = 139
+ intp_method    = 3
+/
+&input_field_nml  ! soil temperature level 2
+ inputname      = "STL2"
+ outputname     = "STL2" 
+ code           = 170
+ intp_method    = 3
+/
+&input_field_nml  ! soil temperature level 3
+ inputname      = "STL3"
+ outputname     = "STL3" 
+ code           = 183
+ intp_method    = 3
+/
+&input_field_nml  ! soil temperature level 4
+ inputname      = "STL4"
+ outputname     = "STL4" 
+ code           = 236
+ intp_method    = 3
+/
+&input_field_nml  ! sea-ice cover
+ inputname      = "CI"
+ outputname     = "CI" 
+ code           = 31
+ intp_method    = 3
+/
+&input_field_nml  ! water cont. of interception storage
+ inputname      = "SRC"
+ outputname     = "W_I" 
+ code           = 198 
+ intp_method    = 3
+/
+&input_field_nml  ! surface roughness
+ inputname      = "SR" ! IFS
+! inputname      = "FSR" ! ERA-5
+ outputname     = "Z0" 
+ code           = 173
+ intp_method    = 3
+/
+&input_field_nml  ! Land/sea mask
+ inputname      = "LSM"
+ outputname     = "LSM" 
+ code           = 172 
+ intp_method    = 3
+/
+&input_field_nml  ! soil moisture index layer 1
+ inputname          = "SWVL1"
+ outputname         = "SMIL1" 
+ code               = 39
+ intp_method         = 3
+ var_in_mask        = "LSM"
+ code_in_mask       = 172
+ in_mask_threshold  = 0.5
+ in_mask_below      = .TRUE.
+/
+&input_field_nml  ! soil moisture index layer 2
+ inputname          = "SWVL2"
+ outputname         = "SMIL2" 
+ code               = 40
+ intp_method    = 3
+ var_in_mask        = "LSM"
+ code_in_mask       = 172
+ in_mask_threshold  = 0.5
+ in_mask_below      = .TRUE.
+/
+&input_field_nml  ! soil moisture index layer 3
+ inputname          = "SWVL3"
+ outputname         = "SMIL3" 
+ code               = 41
+ intp_method    = 3
+ var_in_mask        = "LSM"
+ code_in_mask       = 172
+ in_mask_threshold  = 0.5
+ in_mask_below      = .TRUE.
+/
+&input_field_nml  ! soil moisture index layer 4
+ inputname          = "SWVL4"
+ outputname         = "SMIL4" 
+ code               = 42
+ intp_method    = 3
+ var_in_mask        = "LSM"
+ code_in_mask       = 172
+ in_mask_threshold  = 0.5
+ in_mask_below      = .TRUE.
+/
+EOF_REMAP_NML
+
+#-----------------------------------------------------------------------------
+# submit the job script
+#-----------------------------------------------------------------------------
+# chmod +x ifsremap_${INOUT_DATE}.sh
+
+sbatch -A $ACCOUNT --partition $PARTITION -N $NUM_NODES --ntasks-per-node=$NUM_TASKS_PER_NODE --time=$JOB_TIME --job-name=remap --mail-type=ALL --mail-user=$EMAIL --output=remap_${INOUT_DATE}.out ifsremap_${INOUT_DATE}.sh
+
+done
+
+#-----------------------------------------------------------------------------
+exit
+#-----------------------------------------------------------------------------

@@ -1,0 +1,408 @@
+#! /bin/ksh
+#
+##set -x -e
+# ----------------------------------------------------------------------
+# SETTINGS
+# ----------------------------------------------------------------------
+MAIL_USER=""
+PARTITION=""
+NUM_NODES="" # E.g. 30
+NUM_TASKS_PER_NODE="" # E.g. 76
+JOB_TIME="" # E.g. 02:00:00
+ACCOUNT=""
+
+# ----------------------------------------------------------------------
+# SETTINGS: Input/output directories
+# ----------------------------------------------------------------------
+
+ICONDIR="" # Set ICON path
+OUTPUT_INTERVAL=600 # Output interval in seconds
+OUTPUT_INTERVAL_NAME="10min" # Name for output interval, used in output directory name
+ICON_OUTPUT_DIR="" # Set ICON output directory, if different from default
+
+# START DATE AND TIME OF THE SIMULATION
+y_start=2020
+m_start=09
+d_start=03
+h_start=04
+y_end=2020
+m_end=09
+d_end=03
+h_end=16
+
+STARTDATE="${y_start}-${m_start}-${d_start}T${h_start}:00:00Z"
+ENDDATE="${y_end}-${m_end}-${d_end}T${h_end}:00:00Z"
+
+# output directory
+EXPDIR=""
+# Example: /.../...-PRecover_case_studies/mosaic/icon_run_${y_start}${m_start}${d_start}_acc_10min
+
+# absolute path to input directory
+INDIR=""
+# Example: /.../...-PRecover_case_studies/mosaic/icon_init
+
+# absolute path to radiation input directory
+RADDIR=${ICONDIR}/externals/ecrad/data
+
+# absolute path to external parameter directory
+EXTPARDIR="../ICON_data/extpar"
+
+# absolute path to grid files
+GRIDDIR="../ICON_data/grids"
+
+# absolute path to model binary, including the executable
+MODEL=${ICONDIR}/bin/icon
+
+# ----------------------------------------------------------------------
+# copy input data: grids, external parameters
+# ----------------------------------------------------------------------
+
+set +x
+
+#
+# the directory for the experiment will be created, if not already there
+if [ ! -d $EXPDIR ]; then
+    mkdir -p $EXPDIR
+fi
+
+script_name=$(basename -- "$0")
+cp $script_name $EXPDIR/
+cd $EXPDIR
+
+# Gridfiles
+cp ${GRIDDIR}/iconR3B10_DOM01.nc iconR3B10_DOM01.nc
+
+# Reduced Radiation Gridfiles
+
+# external parameter file -> Eigenschaften der Erdoberfläche (Topographie, Aerosole, Bodenbeschaffenheit, etc.)
+cp ${EXTPARDIR}/extpar_iconR3B10_DOM01.nc extpar_iconR3B10_DOM01.nc
+
+# files needed for radiation
+# ecrad:
+cp ${RADDIR}/* .
+
+# Dictionary for the mapping: DWD GRIB2 names <-> ICON internal names
+cp ${ICONDIR}/run/ana_varnames_map_file_ICON-EU.txt map_file.ana
+
+# Dictionary for the mapping: GRIB2/Netcdf input names <-> ICON internal names
+# cp ${ICONDIR}/run/dict.latbc_ICON-EU map_file.latbc 
+cp ${ICONDIR}/run/dict.nochange.latbc map_file.latbc
+
+# init
+cp ${INDIR}/latBc_R3B08toR3B10.grid.nc latBc_R3B08toR3B10.grid.nc
+cp ${INDIR}/init_DOM01_20200903T040000Z.nc dwdFG_R3B10_DOM01.nc 
+
+# ----------------------------------------------------------------------------
+# ----------------------------------------------------------------------------
+
+# configuration
+cp $HOME/.bashrc bashrc
+cp ${ICONDIR}/config.log .
+
+# ----------------------------------------------------------------------------
+# grid namelist settings
+# ----------------------------------------------------------------------------
+
+# the grid parameters
+dynamics_grid_filename="iconR3B10_DOM01.nc"
+
+# ----------------------------------------------------------------------------
+# create ICON master namelist
+# ----------------------------------------------------------------------------
+
+cat > icon_master.namelist << EOF
+
+! master_nml: ----------------------------------------------------------------
+&master_nml
+ lrestart                    =                     .FALSE.        ! .TRUE.=current experiment is resumed
+/
+
+! master_model_nml: repeated for each model ----------------------------------
+&master_model_nml
+ model_type                  =                          1         ! identifies which component to run (atmosphere,ocean,...)
+ model_name                  =                      "ATMO"        ! character string for naming this component.
+ model_namelist_filename     =              "NAMELIST_NWP"        ! file name containing the model namelists
+ model_min_rank              =                          1         ! start MPI rank for this model.nc
+ model_max_rank              =                      65536         ! end MPI rank for this model
+ model_inc_rank              =                          1         ! stride of MPI ranks
+/
+
+! time_nml: specification of date and time------------------------------------
+&time_nml
+ ini_datetime_string = "$STARTDATE"
+ end_datetime_string = "$ENDDATE"
+/
+EOF
+
+# ----------------------------------------------------------------------
+# model namelists
+# ----------------------------------------------------------------------
+
+cat > NAMELIST_NWP << EOF
+! parallel_nml: MPI parallelization -------------------------------------------
+&parallel_nml
+ nproma                      =                          8         ! loop chunk length
+ p_test_run                  =                     .FALSE.        ! .TRUE. means verification run for MPI parallelization
+ num_io_procs                =                         10         ! number of I/O processors
+ num_restart_procs           =                          0         ! number of restart processors
+ num_prefetch_proc           =                          1         ! number of processors for LBC prefetching
+ iorder_sendrecv             =                          3         ! sequence of MPI send/receive calls
+/
+
+! run_nml: general switches ---------------------------------------------------
+&run_nml
+ ltestcase                   =                     .FALSE.        ! real case run
+ num_lev                     =                         90         ! number of full levels (atm.) for each domain
+ lvert_nest                  =                     .FALSE.        ! no vertical nesting
+ dtime                       =                         12.        ! timestep in seconds
+ ldynamics                   =                      .TRUE.        ! compute adiabatic dynamic tendencies
+ ltransport                  =                      .TRUE.        ! compute large-scale tracer transport
+ ntracer                     =                          5         ! number of advected tracers
+ iforcing                    =                          3         ! forcing of dynamics and transport by parameterized processes
+ msg_level                   =                         15         ! detailed report during integration
+ ltimer                      =                      .TRUE.        ! timer for monitoring the runtime of specific routines
+ timers_level                =                         10         ! performance timer granularity
+ check_uuid_gracefully       =                      .TRUE.        ! give only warnings for non-matching uuids
+ output                      =                       "nml"        ! main switch for enabling/disabling components of the model output
+/
+
+! diffusion_nml: horizontal (numerical) diffusion ----------------------------
+&diffusion_nml
+ lhdiff_vn                   =                      .TRUE.        ! diffusion on the horizontal wind field
+ lhdiff_temp                 =                      .TRUE.        ! diffusion on the temperature field
+ lhdiff_w 	 	               = 		 	                .TRUE.  	    ! diffusion of the vertical wind field
+ hdiff_order                 =                          5         ! order of nabla operator for diffusion
+ itype_vn_diffu              =                          1         ! reconstruction method used for Smagorinsky diffusion
+ itype_t_diffu               =                          2         ! discretization of temperature diffusion
+ hdiff_efdt_ratio            =                         36.0       ! ratio of e-folding time to time step 
+ hdiff_smag_fac              =                          0.015     ! scaling factor for Smagorinsky diffusion
+/
+
+! dynamics_nml: dynamical core -----------------------------------------------
+&dynamics_nml
+ iequations                  =                          3         ! type of equations and prognostic variables
+ idiv_method                 =                          1         ! method for divergence computation
+ divavg_cntrwgt              =                          0.50      ! weight of central cell for divergence averaging
+ lcoriolis                   =                      .TRUE.        ! Coriolis force
+/
+
+! extpar_nml: external data --------------------------------------------------
+&extpar_nml
+ itopo                       =                           1        ! topography (0:analytical)
+/
+
+! initicon_nml: specify read-in of initial state ------------------------------
+&initicon_nml
+ init_mode                   =                          7         ! start from DWD fg with subsequent vertical remapping 
+ lread_ana                   =                     .FALSE.        ! no analysis data will be read Default .FALSE.
+ ana_varnames_map_file       =              "map_file.ana"        ! dictionary mapping internal names onto GRIB2 shortNames
+ ltile_coldstart             =                      .TRUE.        ! coldstart for surface tiles
+ ltile_init                  =                     .FALSE.        ! set it to .TRUE. if FG data originate from run without tiles
+/
+
+! grid_nml: horizontal grid --------------------------------------------------
+&grid_nml
+ dynamics_grid_filename      =  ${dynamics_grid_filename}         ! array of the grid filenames for the dycore
+ dynamics_parent_grid_id     =                         0          ! array of the indexes of the parent grid filenames
+ lredgrid_phys               =                     .FALSE.        ! .true.=radiation is calculated on a reduced grid
+ lfeedback                   =                     .FALSE.        ! specifies if feedback to parent grid is performed
+ l_limited_area              =                      .TRUE.        ! .TRUE. performs limited area run
+/
+
+! gridref_nml: grid refinement settings --------------------------------------
+&gridref_nml
+ denom_diffu_v               =                        200.        ! denominator for lateral boundary diffusion of velocity
+/
+
+! interpol_nml: settings for internal interpolation methods ------------------
+&interpol_nml
+ nudge_zone_width            =                          10         ! width of lateral boundary nudging zone
+ support_baryctr_intp        =                     .FALSE.        ! barycentric interpolation support for output
+/
+
+! io_nml: general switches for model I/O -------------------------------------
+&io_nml
+ itype_pres_msl              =                          5         ! method for computation of mean sea level pressure
+ itype_rh                    =                          1         ! method for computation of relative humidity
+ lmask_boundary              =                    .FALSE.         ! mask out interpolation zone in output
+/
+
+! limarea_nml: settings for limited area mode ---------------------------------
+&limarea_nml
+ itype_latbc                 =                          1         ! 1: time-dependent lateral boundary conditions
+ dtime_latbc                 =                      3600.        ! time difference between 2 consecutive boundary data
+ latbc_boundary_grid         = 'latBc_R3B08toR3B10.grid.nc' 	  ! Grid file defining the lateral boundary
+ latbc_path                  =                 '${INDIR}'         ! Absolute path to boundary data
+ latbc_varnames_map_file     =            'map_file.latbc'
+ latbc_filename              =     'LBC_DOM01_<y><m><d>T<h>0000Z.nc'         ! boundary data inputfilename
+ init_latbc_from_fg          =                     .FALSE.        ! .TRUE.: take lbc for initial time from first guess
+/
+
+
+! lnd_nml: land scheme switches -----------------------------------------------
+&lnd_nml
+ ntiles                      =                          1         ! number of tiles
+ nlev_snow                   =                          3         ! number of snow layers
+ lmulti_snow                 =                     .FALSE.        ! .TRUE. for use of multi-layer snow model
+ idiag_snowfrac              =                         20         ! type of snow-fraction diagnosis
+ lsnowtile                   =                      .TRUE.        ! .TRUE.=consider snow-covered and snow-free separately
+ lseaice                     =                      .TRUE.        ! .TRUE. for use of sea-ice model
+ llake                       =                      .TRUE.        ! .TRUE. for use of lake model
+ sstice_mode 		     = 				2
+/
+
+! nonhydrostatic_nml: nonhydrostatic model -----------------------------------
+&nonhydrostatic_nml
+ ndyn_substeps               =                          5         ! number of dynamics steps per fast-physics step
+/
+
+! nwp_phy_nml: switches for the physics schemes ------------------------------
+&nwp_phy_nml
+ inwp_gscp                   =                          4         ! cloud microphysics and precipitation
+ ccn_type_gscp4              =                          6         ! CB new namelist parameter: 6: maritime, 7: intermediate, 8: continental, 9: polluted continental
+ cloudnue_value              =                          1         ! CB new namelist parameter for shape parameter (nu) of CDSD:
+                                                                  ! -> cloud_cosmo5 (mu=1/3): 0 (REF), 1, 2, 3, 4, 8
+                                                                  ! -> cloud_nue1mue1 (mu=1): 1 (REF), 2, 3, 4, 8 
+ inwp_convection             =                          0         ! convection
+ inwp_radiation              =                          4         ! radiation, 1: RRTM radiation, 4: ecRad
+ inwp_cldcover               =                          1         ! cloud cover scheme for radiation, 1: diagnostic
+ inwp_turb                   =                          1         ! vertical diffusion and transfer
+ inwp_satad                  =                          1         ! saturation adjustment
+ inwp_sso                    =                          0         ! subgrid scale orographic drag
+ inwp_gwd                    =                          1         ! non-orographic gravity wave drag
+ inwp_surface                =                          1         ! surface scheme
+ latm_above_top              =                      .TRUE.        ! take into account atmosphere above model top for radiation computation
+ efdt_min_raylfric           =                       7200.        ! minimum e-folding time of Rayleigh friction
+ itype_z0                    =                          2         ! type of roughness length data
+ icpl_aero_conv              =                          0         ! coupling between autoconversion and Tegen aerosol climatology
+ dt_rad                      =                        144.        ! time step for radiation in s
+ dt_conv                     =                         24.        ! time step for convection in s (domain specific)
+ dt_sso                      =                         72.        ! time step for SSO parameterization
+ dt_gwd                      =                         72.        ! time step for gravity wave drag parameterization
+ mu_rain                     =                          0.5       ! shape parameter in gamma distribution for rain (operational since July 2018)
+ rain_n0_factor              =                          0.1       ! tuning factor for intercept parameter of raindrop size distr. (operational since July 2018)
+/
+
+! radiation_nml: radiation scheme ---------------------------------------------
+&radiation_nml
+  irad_o3                    =                         79
+  irad_aero                  =                          6
+  albedo_type                =                          2          ! Modis albedo
+/
+
+! sleve_nml: vertical level specification -------------------------------------
+&sleve_nml
+ min_lay_thckn               =                         20.0       ! layer thickness of lowermost layer
+ top_height                  =                      23000.0       ! height of model top
+ stretch_fac                 =                          0.4      ! stretching factor to vary distribution of model levels
+ flat_height                 =                      16000.0       ! height above which the coordinate surfaces are flat
+/
+
+! transport_nml: tracer transport ---------------------------------------------
+&transport_nml
+ ivadv_tracer                =              3         ! tracer specific method to compute vertical advection
+ itype_hlimit                =              4         ! type of limiter for horizontal transport
+ ihadv_tracer                =              2         ! tracer specific method to compute horizontal advection
+/
+
+! turbdiff_nml: turbulent diffusion -------------------------------------------
+&turbdiff_nml
+ rat_sea                     =                          0.8       ! controls laminar resistance for sea surface
+ itype_sher                  	=                            2       ! type of shear forcing used in turbulence
+ ltkeshs                     =                        .FALSE.      ! if TRUE include correction term for coarse grids in hor. shear production term
+ icldm_turb                  =                            2       ! mode of cloud water representation in turbulence
+/
+
+! output_nml: specifies an output stream --------------------------------------
+ &output_nml
+ filetype                    =                          4         ! output format: 2=GRIB2, 4=NETCDFv2
+ dom                         =                         -1         ! write all domains
+ output_bounds               =               0., 0., 3600.        ! output: start, end, increment
+ steps_per_file              =                          1         ! number of output steps in one output file
+ mode                        =                          1         ! 1: relative t-axis, 2: absolute t-axis
+ include_last                =                      .TRUE.        ! flag whether to include the last time step
+ output_filename             =        'ICONCONST_icongrid'        ! file name base
+ filename_format	           = '<output_filename>_DOM<physdom>'
+ output_grid                 =                      .TRUE.        ! flag whether grid information is added to output.
+ remap                       =                          0         ! 1: remap to lat-lon grid
+ ml_varlist                  = 'z_ifc','z_mc','gz0','fr_seaice','t_ice','h_ice' ! 'z_ifc','z_mc','topography_c','fr_land','soiltyp','gz0'
+/
+
+&output_nml
+ filetype                    =                          4         ! output format: 2=GRIB2, 4=NETCDFv2
+ dom                         =                         -1         ! write all domains
+ output_bounds               =               0., 0., 3600.        ! output: start, end, increment
+ steps_per_file              =                          1         ! number of output steps in one output file
+ mode                        =                          1         ! 1: relative t-axis, 2: absolute t-axis
+ include_last                =                      .TRUE.        ! flag whether to include the last time step
+ output_filename             =                 'ICONCONST'        ! file name base
+ filename_format	           = '<output_filename>_DOM<physdom>'
+ output_grid                 =                      .TRUE.        ! flag whether grid information is added to output.
+ remap                       =                          1         ! 1: remap to lat-lon grid
+ reg_lon_def                 =         -180.0,0.014,180.0
+ reg_lat_def                 =          84.96,0.014,89.99
+ ml_varlist                  = 'z_ifc','z_mc','topography_c','fr_land','soiltyp','gz0'
+/
+
+! output_nml: specifies an output stream --------------------------------------
+&output_nml
+ filetype                    =                          4   ! output format: 2=GRIB2, 4=NETCDFv2
+ dom                         =                          1   ! write domain 1 only
+ output_bounds               =             0.,43200.,600.   ! start, end, increment
+ steps_per_file              =                          1   ! number of steps per file
+ steps_per_file_inclfirst    =                    .FALSE.   ! first step not counted wrt steps_per_file count (otherwise first file contains 2 times)
+ mode                        =                          1   ! 1: forecast mode (relative t-axis), 2: climate mode (absolute t-axis)
+ include_last                =                    .FALSE.
+ output_filename             =                  'NWP_LAM'
+ filename_format             = '<output_filename>_DOM<physdom>_<datetime2>' ! file name base
+ output_grid                 =                     .TRUE.
+ remap                       =                          0   ! 1: remap to lat-lon grid
+ ml_varlist                  = 'dbz', 'tot_prec_rate', 'tot_prec', 'prec_gsp', 'snow_gsp', 'graupel_gsp', 'ice_gsp', 'rain_gsp', 'hail_gsp', 'theta_v', 'u','v','w','temp','pres','rho','qv','qc','qi','qr','qs','qg','qh','qnc','qnr','qni','qns','qng','qnh'
+
+/
+
+! output_nml: specifies an output stream --------------------------------------
+&output_nml
+ filetype                    =                         4   ! output format: 2=GRIB2, 4=NETCDFv2
+ dom                         =                         1   ! write domain 1 only
+ output_bounds               =             0.,43200.,600.  ! start, end, increment
+ steps_per_file              =                         1   ! number of steps per file
+ steps_per_file_inclfirst    =                    .FALSE.  ! first step not counted wrt steps_per_file count (otherwise first file contains 2 times)
+ mode                        =                         1   ! 1: forecast mode (relative t-axis), 2: climate mode (absolute t-axis)
+ include_last                =                    .FALSE. 
+ output_filename             =                  'NWP_LAM'
+ filename_format             = '<output_filename>_DOM<physdom>_<datetime2>_rates' ! file name base
+ output_grid                 =                     .TRUE.
+ remap                       =                         0   ! 1: remap to lat-lon grid
+ ml_varlist='d_qr_ac','d_qr_acc','d_qnc_sc','d_qnr_sc','d_qr_evap','d_qg_rf','d_qi_rf','d_qh_rf','d_qr_rf','d_qr_melt','d_qc_melt','d_satad','d_satad2','d_qsgh_evap',
+            'd_qc_rime_i','d_qr_rime_i','d_qc_rime_s','d_qr_rime_s','d_qc_rime_gh','d_qr_rime_gh','d_qx_riming',
+            'd_qi_dep','d_qs_dep','d_qg_dep','d_qh_dep','d_qi_hom','d_qi_homhet','d_qc_nuc','d_lhr'
+/
+
+EOF
+
+# ----------------------------------------------------------------------
+# run the model -- Specific settings for HoreKa system at KIT
+# ----------------------------------------------------------------------
+cp $MODEL ./icon.exe
+touch icon.exe
+ 
+cat > job_ICON << EOF
+#!/bin/bash -l
+# 
+#SBATCH --nodes=$NUM_NODES
+#SBATCH --ntasks-per-node=$NUM_TASKS_PER_NODE
+#SBATCH --time=$JOB_TIME
+
+module purge
+module add compiler/intel/2023.1.0_llvm  mpi/openmpi/5.0 lib/netcdf-fortran/4.6-intel-2023.1.0_llvm lib/hdf5/1.14-serial lib/netcdf/4.9-serial eccodes-2.41.0
+
+export OMPI_MCA_coll="^hcoll" # remove mpi-related warnings
+export UCX_LOG_LEVEL=error    # remove UCX-related warnings
+export UCX_TLS=dc,self        # remove job-failed status
+
+mpirun ${EXPDIR}/icon.exe
+
+EOF
+
+sbatch -A "$ACCOUNT" -p "$PARTITION" --job-name=${y_start}${m_start}${d_start}_acc_mosaic --mail-type=ALL --mail-user="$MAIL_USER" job_ICON

@@ -24,6 +24,8 @@ SAMPLE_SIZE=1e7  # INSERT (optional): set the number of samples to use for train
 DATASET_SPLIT=0.2  # INSERT (optional): set the dataset split ratio (0.8 for 80% training, 20% testing)
 SEED=42  # INSERT (optional): set the random seed for reproducibility
 
+LOSS_FUNCTION="quantile_loss"
+
 #=====================================================================================
 # The names of the process rates correspond to the names used in the manuscript in 
 # lowercase with a prefix "d_". For process rates that can take positive and negative
@@ -37,7 +39,7 @@ PROCESS_RATES="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf 
 EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
 NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
 ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
-CPU_PARTITION=large  # INSERT: set the CPU partition
+CPU_PARTITION=cpuonly  # INSERT: set the CPU partition
 GPU_PARTITION=accelerated  # INSERT: set the GPU partition
 LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
 N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
@@ -53,8 +55,6 @@ ASSIGN_ACCOUNT=True  # INSERT: set to True if the account should be assigned for
 CUDA_VERSION="devel/cuda/12.4"
 MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/base/2025-01-14"
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
-
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
 
 # Specific setting for HoreKa HPC system at KIT 
 OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
@@ -87,9 +87,10 @@ if [ ! -d $OUTPUT_PATH ]; then # settings for HoreKa HPC system at KIT
 	fi
 fi
 
-
 CONFIG="../configs"
-MODEL_PATH="${RESULTS_PATH}/saved_models/${METHOD}" # Directory for trained models
+INPUT_DATA_CLASSIFICATION="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}/datasets/classification"
+INPUT_DATA_REGRESSION="${OUTPUT_WS}/${INTEGRATION_MODE}_${TIMESTEP}/datasets/regression"
+MODEL_PATH="${OUTPUT_PATH}/saved_models/${METHOD}" # Directory for trained models
 SLURM_PATH="${OUTPUT_PATH}/slurm_files" # Directory for slurm files
 TMP_PATH="${OUTPUT_PATH}/tmp" # Directory for temporary files
 
@@ -114,8 +115,8 @@ get_job_status() {
 wait_for_jobs() {
 	local sleep_time="${1:-600}"
 	local max_iterations="${2:-0}"
-	local job_name="$3"
-	local jobs=("${@:4}")
+	local jobs=("${@:3}")
+	# echo "Check job status: sleep_time=$sleep_time seconds, max_iterations=$max_iterations, job_name=$job_name, jobs=${jobs[*]}"
 
 	local remaining_jobs=("${jobs[@]}")
 	if [[ ${#remaining_jobs[@]} -eq 0 ]]; then
@@ -201,7 +202,7 @@ for MODEL in "${MODELS[@]}"; do
 			GPU=""
 			MEM=""
 		fi
-		RUNTIME_TRAINING="08:00:00"
+		RUNTIME_TRAINING="06:00:00"
 	elif [ "$MODEL" = "rf" ]; then
 		PARTITION=$CPU_PARTITION
 		GPU=""
@@ -247,12 +248,16 @@ for MODEL in "${MODELS[@]}"; do
     --transform="${TRANSFORM}" \
 	--scaling_method="${SCALING_METHOD}" \
 	--sample_size="${SAMPLE_SIZE}" \
-    --dataset_split="${DATASET_SPLIT}"
+    --dataset_split="${DATASET_SPLIT}" \
 	--seed="${SEED}" \
+	--loss_function="${LOSS_FUNCTION}" \
+	--input_data_classification="${INPUT_DATA_CLASSIFICATION}" \
+	--input_data_regression="${INPUT_DATA_REGRESSION}" \
 	--process_rate="${PROCESS_RATE}" \
     --model_path="${MODEL_PATH}" \
 	--output_path="${OUTPUT_PATH}" \
-	--config="${CONFIG}" \
+	--config="${CONFIG}" 
+
 	EOF_training
 
 	chmod +x "$script_path"
@@ -262,7 +267,7 @@ for MODEL in "${MODELS[@]}"; do
 	echo "Submitted batch job $job for ${MODEL} model."
 done
 
-wait_for_jobs 600 3 "training" "${all_jobs_training[@]}"
+wait_for_jobs 600 3 "${all_jobs_training[@]}"
 echo "End of model training loop."
 }
 

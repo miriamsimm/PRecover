@@ -19,7 +19,8 @@ TIMESTEP="10min"  # INSERT: set the ICON output time step ("1min", "2min", "5min
 INTEGRATION_MODE="inst"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
 TRANSFORM="log"  # INSERT (optional): set the transformation applied to the process rates (only tested option is "log")
 SCALING_METHOD="minmax"  # INSERT (optional): set the scaling method applied to the features ("minmax", "z", "maxabs")
-PREDICTION_INTERVALS="False"  # INSERT (optional): set to "True" to enable prediction intervals
+SAMPLE_SIZE=1e7  # INSERT (optional): set the number of samples to use for training dataset, should match previously used values
+PREDICTION_INTERVALS="True"  # INSERT (optional): set to "True" to enable prediction intervals
 SEED=42  # INSERT (optional): set the random seed for reproducibility
 
 #=====================================================================================
@@ -37,14 +38,14 @@ DOMAIN="icond2"  # INSERT: set the domain of the ICON output according to the da
 # If you want to use case study data: "icepop" for ICEPOP, "mosaic" for MOSAiC
 
 # Option to skip parts of the workflow
-SKIP_LOAD_DATA="True"
+SKIP_LOAD_DATA="False"
 # Option to recreate the results
 REFRESH_RESULTS="False"
 
 # Settings for HoreKa HPC system at KIT
-EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+EMAIL=""  # INSERT: set your email address for job notifications
 NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
-ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+ACCOUNT=""  # INSERT: set the account to which the compute time should be charged
 CPU_PARTITION=large  # INSERT: set the CPU partition
 GPU_PARTITION=accelerated  # INSERT: set the GPU partition
 N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
@@ -53,7 +54,7 @@ SET_MEM=497500mb  # INSERT: set the memory per node (for HoreKa system with 512 
 BEGIN=now  # INSERT (optional): set when the job should begin
 
 USE_LSDF=True  # specific setting for HoreKa system at KIT, set to False if not using LSDF storage
-USE_GPU=True  # INSERT: set to True if GPU should be used for training (only for NNs)
+USE_GPU=False  # INSERT: set to True if GPU should be used for training (only for NNs)
 ASSIGN_ACCOUNT=True  # INSERT: set to True if the account should be assigned for job submission 
 
 # INSERT: set the CUDA version and modules required for your system, e.g. for HoreKa system at KIT:
@@ -62,25 +63,22 @@ MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/ba
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
 # INSERT: set the job runtimes (adjust based on the expected runtime and available resources)
-RUNTIME_LOAD_DATA="12:00:00"
-RUNTIME_PREDICTION="04:00:00"
+RUNTIME_LOAD_DATA="04:00:00"
+RUNTIME_PREDICTION="18:00:00"
 
 # INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
 # If you want to use case study data, set the ICON_INPUT_PATH accordingly
 # IMPORTANT: The scripts assume that inside the ICON_INPUT_PATH, the data is organized in subdirectories named "icon_run_DATE_INTEGRATION_MODE_TIMESTEP" (e.g. "icon_run_20230623_inst_10min") and "icon_init_DATE" (e.g. "icon_init_20230623"). Please make sure that your data is organized in this way.
 if [[ $DOMAIN = "icepop" ]]; then
-	ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop"
+	ICON_INPUT_PATH="" # Example: ".../...-PRecover_case_studies/icepop"
 elif [[ $DOMAIN = "mosaic" ]]; then
-    ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/mosaic"
+    ICON_INPUT_PATH="" # Example: ".../...-PRecover_case_studies/mosaic"
 else
-	if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
-		ICON_INPUT_PATH="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
-	else
-		ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-icon_output"
-	fi
+	ICON_INPUT_PATH="" # Example: "/.../...-icon_output"
 fi
 
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
+OUTPUT_WS=""  # INSERT: Output workspace
+# Example: "/.../...-output_microphysical_analysis"  # INSERT: Output workspace
 
 #=====================================================================================
 # Directories
@@ -272,7 +270,7 @@ if [ "$SKIP_LOAD_DATA" != "True" ]; then
 	done
 fi
 
-wait_for_jobs 60 "${all_jobs_load_data[@]}"
+wait_for_jobs 600 "${all_jobs_load_data[@]}"
 echo "End of data generation loop."
 echo " "
 
@@ -323,6 +321,7 @@ for PROCESS_RATE in $PROCESS_RATES; do
 	--integration_mode="${INTEGRATION_MODE}" \
     --transform="${TRANSFORM}" \
 	--scaling_method="${SCALING_METHOD}" \
+	--sample_size="${SAMPLE_SIZE}" \
     --seed="${SEED}" \
     --date="${DATE}" \
     --domain="${DOMAIN}" \
@@ -344,7 +343,7 @@ for PROCESS_RATE in $PROCESS_RATES; do
 	echo "Submitted batch job $job."
 done
 
-wait_for_jobs 60 "${all_jobs_prediction[@]}"
+wait_for_jobs 600 "${all_jobs_prediction[@]}"
 echo "End of prediction loop."
 echo " "
 }

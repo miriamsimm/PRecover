@@ -53,12 +53,12 @@ def main():
     parser.add_argument("--process_rate", type=str)
     parser.add_argument("--config_path", type=str)
     parser.add_argument("--data_path", type=str)
-    parser.add_argument("--model_path", type=str)
     parser.add_argument("--output_path", type=str)
     parser.add_argument("--plot_path", type=str)
     parser.add_argument("--results_path", type=str)
     parser.add_argument("--config", type=str)
     # Extra flags
+    parser.add_argument("--current_process_rate", type=str)
     parser.add_argument("--process_rate_name", type=str)
     parser.add_argument("--num_outputs", type=int)
     parser.add_argument("--threshold", type=float)
@@ -80,6 +80,7 @@ def main():
     else:
         variables = params["input_variables"] + [args.process_rate]
     args.process_rate_name = params["full_name"]
+    args.current_process_rate = args.process_rate
 
     # ----------Load and preprocess data---------- #
     eval_dir = f"{args.output_path}/preprocessed_data/evaluation"
@@ -230,7 +231,6 @@ def main():
         hexbin_scatter_plot(args, y_neg, y_pred_neg)
         y_pred_final = np.concatenate((y_pred_neg, np.zeros(len(df_0)), y_pred_pos), axis=0)
         y_true_final = np.concatenate((y_neg, df_0["true_values"].to_numpy(), y_pos), axis=0)
-        # TODO: check if all signs are correct
 
     print(f"Final true values: {y_true_final.shape} \n{y_true_final}")
     print(f"Final predicted values: {y_pred_final.shape} \n{y_pred_final}")
@@ -246,7 +246,7 @@ def main():
             q_hat = np.loadtxt(
                 f"{args.output_path}/conformal_prediction/saved_models/scp/conformal_quantiles/"
                 f"{args.process_rate}_nn.txt"
-            )  # TODO: verify that this is the correct path
+            )
             lower, upper = prediction_intervals_scp(y_pred_pos, q_hat)
             lower_rounded, upper_rounded = prediction_intervals_scp(y_pred_pos, q_hat, rounded=True)
         else:

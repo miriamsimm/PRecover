@@ -15,25 +15,17 @@ from ConformalMPR.losses import quantile_loss
 from ConformalMPR.models import QuantileNN, QuantileXGB, QuantileRF
 from ConformalMPR.utils import (
     compute_median_scores, compute_PICP_NMPIW, get_args, preprocessing, set_seed,
-    calibrate_scp, prediction_intervals_scp
+    calibrate_scp, prediction_intervals_scp, ml_prediction
 )
-from PRecover.utils import ml_prediction
 
 
 def scp(args, X_cal, y_cal, X_test):
-    config_file = f"{args.output_path}/configs/config_{args.process_rate}.yml"
-    with open(config_file, "r") as f:
-        model_params = yaml.safe_load(f)
-    model_params = model_params["regression"][args.model]
-    print(f"Model parameters for {args.model}: {model_params}")
-
     y_pred_cal = ml_prediction(args, X_cal, model_task="prediction", model_type=args.model)
     y_cal = np.exp(y_cal) if args.transform == "log" else y_cal
     q_hat = calibrate_scp(y_cal, y_pred_cal)
 
     q_dir = f"{args.model_path}/conformal_quantiles"
-    if not os.path.exists(q_dir):
-        os.makedirs(q_dir)
+    os.makedirs(q_dir, exist_ok=True)
     with open(f"{q_dir}/{args.process_rate}_{args.model}.txt", "w") as f:
         f.write(str(q_hat))
     y_pred_test = ml_prediction(args, X_test, model_task="prediction", model_type=args.model)
@@ -43,10 +35,11 @@ def scp(args, X_cal, y_cal, X_test):
 
 
 def cqr(args, X_train, y_train, X_val, y_val, X_cal, y_cal, X_test):
-    config_file = f"{args.output_path}/configs/config_{args.process_rate}.yml"
+    base_path = Path(args.output_path).parents[1]
+    config_file = f"{base_path}/{args.integration_mode}_{args.timestep}/configs/config_{args.process_rate}.yml"
     with open(config_file, "r") as f:
         model_params = yaml.safe_load(f)
-    model_params = model_params["regression"][args.model]
+    model_params = model_params["regression"][args.model]["hyperparameters"]
     print(f"Model parameters for {args.model}: {model_params}")
 
     if args.model == "nn":
@@ -104,8 +97,7 @@ def cqr(args, X_train, y_train, X_val, y_val, X_cal, y_cal, X_test):
 
     q_hat = regressor.calibrate(X_cal, y_cal)
     q_dir = f"{args.model_path}/conformal_quantiles"
-    if not os.path.exists(q_dir):
-        os.makedirs(q_dir)
+    os.makedirs(q_dir, exist_ok=True)
     with open(f"{q_dir}/{args.process_rate}_q{args.model}.txt", "w") as f:
         f.write(str(q_hat))
     if args.model == "nn":
@@ -117,9 +109,13 @@ def main():
     args = get_args()
     set_seed(args.seed)
 
-    if args.process_rate.endswith("_pos") or args.process_rate.endswith("_neg") \
-        or args.process_rate.endswith("_wind") or args.process_rate.endswith("_avg") \
-            or args.process_rate.endswith("_thr"):
+    if (
+        args.process_rate.endswith("_pos")
+        or args.process_rate.endswith("_neg")
+        or args.process_rate.endswith("_wind")
+        or args.process_rate.endswith("_avg")
+        or args.process_rate.endswith("_thr")
+    ):
         args.current_process_rate = args.process_rate.rsplit("_", 1)[0]
     else:
         args.current_process_rate = args.process_rate
@@ -133,9 +129,11 @@ def main():
         params = params[args.current_process_rate]
     print(f"Process rate: {args.current_process_rate}, Parameters: {params}")
     if args.integration_mode == "acc":
-        variables = params["input_variables"] + [
-            f"{var}_prev" for var in params["variables_previous_timestep"]
-            ] + [args.current_process_rate]
+        variables = (
+            params["input_variables"]
+            + [f"{var}_prev" for var in params["variables_previous_timestep"]]
+            + [args.current_process_rate]
+        )
     else:
         variables = params["input_variables"] + [args.current_process_rate]
 
@@ -187,8 +185,7 @@ def main():
     compute_median_scores(y_test, lower_rounded, upper_rounded)
 
     results_dir = f"{args.model_path}/results"
-    if not os.path.exists(results_dir):
-        os.makedirs(results_dir)
+    os.makedirs(results_dir, exist_ok=True)
     if args.method == "scp":
         results_path = f"{results_dir}/{args.process_rate}_results_{args.model}_scp.txt"
     else:

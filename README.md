@@ -53,6 +53,18 @@ MPR_recovery/
 │       └── training/
 │           └── training.py    #   CQR / SCP training
 │
+├── ICON_data/                 # ICON input / forcing data
+│   ├── extpar/                #   External parameter files
+│   ├── forcing_data/          #   Forcing data
+│   ├── grids/                 #   Grid files
+│   └── RADOLAN_data/          #   Radolan data for domain plot
+│
+├── ICON_runscripts/           # ICON runscripts
+│
+├── outputs/                   # Runtime outputs (not tracked in git)
+│   ├── data/                  #   Intermediate analysis data
+│   └── plots/                 #   Publication figures
+│
 ├── plotting/                  # Plotting scripts for results
 │   ├── plot_results.py        #   Bar charts, time-step plots, histograms, feature importances
 │   ├── plot_domains.py        #   Domain maps of case studies (ICE-POP, MOSAiC)
@@ -80,10 +92,6 @@ MPR_recovery/
 │       ├── plot_training.py          # Training plots
 │       ├── recalculation.py          # Recalculation baseline
 │       └── training.py               # Model training
-│
-├── outputs/                   # Runtime outputs (not tracked in git)
-│   ├── data/                  #   Intermediate analysis data
-│   └── plots/                 #   Publication figures
 │
 ├── pyproject.toml
 ├── README.md
@@ -126,28 +134,38 @@ If you want to use the code, start with
 ```sh
 $ git clone https://github.com/miriamsimm/MPR_recovery.git
 $ cd MPR_recovery
+$ pip install -e ./ConformalMPR
 $ pip install -e .
 ```
 Alternatively, install directly from GitHub
 ```sh
+$ pip install "git+https://github.com/miriamsimm/MPR_recovery.git#subdirectory=ConformalMPR"
 $ pip install git+https://github.com/miriamsimm/MPR_recovery.git
 ```
 
 ## Requirements
-- Dask # TODO: testen, verifizieren
+- Dask
+- dask-mpi
+- Cartopy
+- cmcrameri
+- ConformalMPR (included package, see installation above)
+- Joblib
+- mpi4py
 - Matplotlib
 - NumPy
 - Pandas
 - PyTorch
-- [Quantile_forest](https://github.com/zillow/quantile-forest)
+- PyYAML
+- [Quantile-forest](https://github.com/zillow/quantile-forest)
 - Scikit-Learn
+- wradlib
 - [Xarray](https://github.com/pydata/xarray)
 - XGBoost
 
 
 ### HPC modules (KIT HoreKa)
 
-The code was developed and run on the HoreKa HPC system at KIT. GPU builds of TensorFlow and PyTorch rely on the system-provided CUDA stack:
+The code was developed and run on the HoreKa HPC system at KIT. The PyTorch GPU build relies on the system-provided CUDA stack:
 
 ```bash
 module load devel/cuda/12.4
@@ -202,8 +220,6 @@ bash run_prediction.sh   # set DATE and PROCESS_RATES at top of script
   ≥ 500 GB RAM on the `large` SLURM partition (HoreKa).
 - Neural network training benefits significantly from a GPU; set `USE_GPU=True`
   in the shell scripts.
-
-<!-- TODO: add storage estimates per process rate / time step -->
 
 ## References
 

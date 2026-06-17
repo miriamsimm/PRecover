@@ -1,0 +1,205 @@
+
+test -r /etc/ksh.kshrc && . /etc/ksh.kshrc
+# "set -x" prints executed shell commands on screen, "set +x" disables it
+set -x
+
+export OMP_NUM_THREADS=1
+export NC_BLOCKSIZE=32mb
+export F_PROGINF=DETAIL
+export MPIPROGINF=ALL_DETAIL
+ulimit -a
+ulimit -s unlimited
+
+# SETTINGS: DIRECTORIES AND INPUT/OUTPUT FILE NAMES --------------------------
+
+# directory containing DWD icon tools binaries
+ICONTOOLS_DIR=/home/hk-project-aci/gk5026/icontools/icontools-2.4.13/icontools
+
+# file name of input grid
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/Global/icon_grid_0026_R03B07_G.nc'
+INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/60N_90N_seasalt/iconR3B08_DOM01.nc'
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/pole/iconR3B10_DOM01.nc'
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_3rd_sept/iconR3B12_DOM01.nc'
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_0104Sept2020/iconR3B12_DOM01.nc'
+
+# file name of limited-area (output) grid
+#LOCALGRID='/home/hk-project-aci/gk5026/Viktoria/Viktorias_simulation/iconR3B12_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_3rd_sept/iconR3B12_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_0104Sept2020/iconR3B12_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_3rd_sept/iconR3B14_DOM01.nc'
+LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/pole/iconR3B10_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_3rd_sept_0.3r/iconR3B14_DOM01.nc'
+##LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_3rd_sept_0.15r/iconR3B14_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_1st_sept/iconR3B14_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/pole/iconR3B10_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B13_3rdsept/iconR3B13_DOM01.nc'
+
+
+# directory containing data files which shall be mapped to limited-area grid
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/1SEPT/1st_sept_domain1_ref_inwp4'
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/3SEPT/3rd_sept_domain2_ref'
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/3SEPT/3rd_sept_domain2_IFS'
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/domain4_0309_R3B12_ref_ICON_poly'
+DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/domain1_ICON_0901_0903_dt'
+#DATADIR='/lsdf/kit/imk-tro/projects/MOD/Gruppe_Hoose/gk5026/sept/R3B12/domain3_0309_R3B12_ref_ICON_poly'
+
+
+DATAFILELIST=$(find ${DATADIR}/LBC_DOM01_202009*.nc)
+
+# output directory for extracted boundary data:
+OUTDIR='/hkfs/work/workspace/scratch/gk5026-workspace01/remap_R3B10_0102'
+
+#-----------------------------------------------------------------------------
+
+BINARY_ICONSUB=iconsub
+BINARY_REMAP=iconremap
+# grid file defining the lateral boundary
+AUXGRID="latBc_R3B08toR3B10"
+
+#-----------------------------------------------------------------------------
+# PART I: Create auxiliary grid file which contains only the cells of the 
+#         boundary zone.
+#-----------------------------------------------------------------------------
+
+mkdir -p ${OUTDIR}
+script_name=$(basename -- "$0")
+cp $script_name $OUTDIR/
+cd ${OUTDIR}
+
+# clearing old stuff
+rm -f ncstorage.tmp*
+rm -f nml.log  NAMELIST_ICONSUB NAMELIST_ICONREMAP NAMELIST_ICONREMAP_FIELDS
+
+cat > NAMELIST_ICONSUB << EOF_1
+&iconsub_nml
+  grid_filename    = '${LOCALGRID}',
+  output_type      = 4,
+  lwrite_grid      = .TRUE.,
+/
+&subarea_nml
+  ORDER            = "${OUTDIR}/${AUXGRID}",
+  grf_info_file    = '${LOCALGRID}',
+  min_refin_c_ctrl = 1,
+  max_refin_c_ctrl = 14
+/
+EOF_1
+
+cat > job_remap << ENDFILE
+#!/bin/bash -l
+# SBATCH --constraint=LSDF
+
+cd ${OUTDIR}
+
+module purge
+# no mpi: module add compiler/intel/19.1 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# with mpi:
+#module add compiler/intel/19.1 mpi/impi/2020 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+module add compiler/intel/2022.0.2 mpi/impi/2021.5.1 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.25.0
+
+mpirun ${ICONTOOLS_DIR}/${BINARY_ICONSUB} --nml NAMELIST_ICONSUB 2>&1
+ 
+ENDFILE
+
+ chmod +x job_remap
+ sbatch -A hk-project-aci --partition cpuonly -N 1 --ntasks-per-node=1 --time=00:05:00 --mem=24320mb --job-name=remap --output=remap.out ${OUTDIR}/job_remap
+# sbatch -A hk-project-aci --partition dev_cpuonly -N 1 --ntasks-per-node=1 --time=00:05:00 --mem=24320mb --job-name=remap --output=remap.out ${OUTDIR}/job_remap
+
+# wait for job_remap to finish, remap2 needs output from remap:
+i=0
+while [ $i -le 500 ]
+do
+	sed -n '/ICONSUB: done/p' remap.out > end.dat
+	if test -s end.dat
+	then 
+		break;
+	else
+		sleep 60s
+	fi
+	i=`expr $i + 1`
+done
+/bin/rm end.dat
+
+#-----------------------------------------------------------------------------
+# PART II: Extract boundary data
+#-----------------------------------------------------------------------------
+
+#-----------------------------------------------------------------------------
+# preparations:
+
+rm -f ncstorage*.tmp*
+set +x
+cat > NAMELIST_ICONREMAP_FIELDS << EOF_2A
+&input_field_nml
+ inputname      = "z_ifc"         
+ outputname     = "z_ifc"  
+ intp_method    = 3
+ loptional      = .TRUE.
+/
+EOF_2A
+
+# Alternative forcing dataset:
+# U V W T P QV QC QI QR QS
+# Original: U V W THETA_V DEN QV QC QI QR QS
+for field in u v w pres temp qv qc qi qr qs qg ; do #qh
+cat >> NAMELIST_ICONREMAP_FIELDS << EOF_2B
+!
+&input_field_nml
+ inputname      = "${field}"         
+ outputname     = "${field}"          
+ intp_method    = 3
+/
+EOF_2B
+done
+
+set -x
+
+
+#-----------------------------------------------------------------------------
+# loop over file list:
+i=0
+echo ${DATAFILELIST}
+for datafilename in ${DATAFILELIST} ; do
+
+datafile="${datafilename##*/}"    # get filename without path
+outdatafile=${datafile%.*}      # get filename without suffix
+#outdatafile=${datafile##*.}       # get suffix only *.yyyymmddhh
+
+cat > NAMELIST_ICONREMAP_${i} << EOF_2C
+&remap_nml
+ in_grid_filename  = '${INGRID}'
+ in_filename       = '${DATADIR}/${datafile}'
+ in_type           = 2
+ out_grid_filename = '${OUTDIR}/${AUXGRID}.grid.nc'
+ out_filename      = '${OUTDIR}/${outdatafile}.nc'
+ out_type          = 2
+ out_filetype      = 4
+ l_have3dbuffer    = .false.
+ ncstorage_file    = "ncstorage_${i}.tmp"
+/
+EOF_2C
+
+cat > job_remap2_${i} << ENDFILE
+#!/bin/bash -l
+# SBATCH --constraint=LSDF
+
+cd ${OUTDIR}
+
+module purge
+# no mpi: module add compiler/intel/19.1 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# with mpi:
+#module add compiler/intel/19.1 mpi/impi/2020 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+module add compiler/intel/2022.0.2 mpi/impi/2021.5.1 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.25.0
+
+mpirun ${ICONTOOLS_DIR}/${BINARY_REMAP} -v --remap_nml NAMELIST_ICONREMAP_${i} --input_field_nml NAMELIST_ICONREMAP_FIELDS 2>&1
+  
+ENDFILE
+
+ chmod +x job_remap2_${i}
+ sbatch -A hk-project-aci --partition cpuonly -N 2 --ntasks-per-node=1 --time=00:05:00 --mem=24320mb --job-name=remap2 --output=remap_lbc_${i}.out ${OUTDIR}/job_remap2_${i}
+
+let "i += 1"
+done
+
+exit
+#-----------------------------------------------------------------------------
+

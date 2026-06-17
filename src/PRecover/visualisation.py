@@ -149,7 +149,7 @@ def vertical_profiles(args):
     filename = (
         f"{args.output_path}/results_vertical_profiles_{args.integration_mode}_{args.timestep}_{args.date}.npz"
     )
-    if os.path.exists(filename):
+    if args.plotting_only == "True" and os.path.exists(filename):
         saved = np.load(filename, allow_pickle=True)
         avg_icon = saved["average_values_icon"]
         avg_pred = saved["average_values_prediction"]
@@ -171,7 +171,7 @@ def vertical_profiles(args):
 
     # Compute averages per level
     for level in range(start_level, heights.shape[0] - 1):
-        print(f"Processing level {level}/{heights.shape[0] - 1}")  # TODO: check if this is correct, -1 or -2?
+        print(f"Processing level {level}/{heights.shape[0] - 1}")
         avg_icon_level = np.zeros((len(process_rates), len(list_of_times), len(ncells)))
         avg_pred_level = np.zeros((len(process_rates), len(list_of_times), len(ncells)))
 
@@ -199,12 +199,12 @@ def vertical_profiles(args):
                 else:
                     try:
                         data = pd.read_parquet(
-                            f"{args.prediction_path}/{process_rate}_{args.integration_mode}_{args.timestep}"
+                            f"{args.prediction_path}/prediction/{process_rate}_{args.integration_mode}_{args.timestep}"
                             f"_{date_time}_results.parquet"
                         )
                         avg_pred_level[i, t, :] = data.loc[data["height"] == level, f"{process_rate}_predicted"].values
                     except FileNotFoundError:
-                        print(f"Prediction data not found for level {level}.")
+                        print(f"Prediction data not found for level {level}, {args.prediction_path}/prediction/{process_rate}_{args.integration_mode}_{args.timestep}_{date_time}_results.parquet.")
                         avg_pred_level[i, t, :] = np.zeros(len(ncells))*np.nan
             ICON_data.close()
             del ICON_data
@@ -223,13 +223,13 @@ def vertical_profiles(args):
     cm_colors = cm.batlow(np.linspace(0, 1, len(process_rates)))
     fig_width = 36 / 2.54
     fig_height = 1.2 * fig_width / (1 + np.sqrt(5))
-    cols = max(4, len(process_rates))  # 4 if len(process_rates) > 4 else len(process_rates)
+    cols = max(4, len(process_rates))
     rows = math.ceil(len(process_rates) / cols)
 
     fig, ax = plt.subplots(
         rows, cols, figsize=(fig_width, fig_height), layout="constrained", sharey="row"
     )
-    ax = ax.flatten() if len(process_rates) > 1 else [ax]
+    ax = ax.flatten()
 
     for i, process_rate in enumerate(process_rates):
         print(f"Plotting {process_rate} in subplot {i+1} of {len(process_rates)}")
@@ -258,8 +258,8 @@ def vertical_profiles(args):
         for j in range(i+1, rows*cols):
             fig.delaxes(ax[j])
 
-    line_dotted = Line2D([0, 1], [0, 1], linestyle='--', marker='.', color='k', label='ICON output')
-    line_dashed = Line2D([0, 1], [0, 1], linestyle='-.', marker='.', color='k', label='ML prediction')
+    line_dotted = Line2D([0, 1], [0, 1], linestyle='--', color='k', label='ICON output')
+    line_dashed = Line2D([0, 1], [0, 1], linestyle='-', marker='.', color='k', label='ML prediction')
     legend = fig.legend(
         handles=[line_dotted, line_dashed],
         handletextpad=0.4,
@@ -288,7 +288,7 @@ def spatial_distribution(args):
     dom = "DOM02" if args.domain == "icepop" else "DOM01"
     process_rates = [item for item in args.process_rates.split(" ") if item.strip()]
     list_of_times = get_time_list(args)
-    level_bounds = get_level_bounds(process_rates, args.date)
+    level_bounds = get_level_bounds(args, process_rates)
 
     dataset_grid = xr.open_mfdataset(
         f"{args.icon_input_path}/icon_run_{args.date}_{args.integration_mode}_{args.timestep}/"
@@ -352,7 +352,7 @@ def spatial_distribution(args):
         avg_icon = np.zeros((len(process_rates), heights.shape[0], clon.shape[0]))
         avg_pred = np.zeros((len(process_rates), heights.shape[0], clon.shape[0]))
         for level in range(heights.shape[0] - 1):
-            print(f"Processing level {level+1}/{heights.shape[0] - 1}")  # TODO: -1 or -2?
+            print(f"Processing level {level+1}/{heights.shape[0] - 1}")
             avg_icon_level = np.zeros((len(process_rates), len(list_of_times), clon.shape[0]))
             avg_pred_level = np.zeros((len(process_rates), len(list_of_times), clon.shape[0]))
 
@@ -380,7 +380,7 @@ def spatial_distribution(args):
                     else:
                         try:
                             data = pd.read_parquet(
-                                f"{args.prediction_path}/{process_rate}_{args.integration_mode}_{args.timestep}_"
+                                f"{args.prediction_path}/prediction/{process_rate}_{args.integration_mode}_{args.timestep}_"
                                 f"{date_time}_results.parquet"
                             )
                             avg_pred_level[i, t, :] = data.loc[data["height"] == level+1, f"{process_rate}_predicted"]
@@ -427,7 +427,7 @@ def spatial_distribution(args):
                     int(np.ceil(np.log10(np.nanmax(values_pred[j, values_pred[j, :] > 1e-15]))))
                 )
             ]
-            boundaries = np.concatenate(  # TODO: maybe this needs to be reverted? (neg. range)
+            boundaries = np.concatenate(
                 (
                     -np.logspace(lims[1], lims[0], num=(lims[1]-lims[0]) + 1)[::-1],
                     [0.0],
@@ -544,17 +544,17 @@ def spatial_distribution(args):
                         crs=ccrs.PlateCarree(),
                     )
 
-        if args.domain == "icond2":   # TODO: check/verify that these values are still up to date
-            shrink = 0.01, 0.55
+        if args.domain == "icond2":
+            shrink, pad = 0.55, 0.01
         else:
-            shrink = 0.76
+            shrink, pad = 0.76, 0.00
 
-        cbar_2 = fig.colorbar(im_2, ax=ax[1], orientation='vertical', shrink=shrink)
-        cbar_3 = fig.colorbar(im_3, ax=ax[2], orientation='vertical', shrink=shrink)
+        cbar_2 = fig.colorbar(im_2, ax=ax[1], orientation='vertical', shrink=shrink, pad=pad)
+        cbar_3 = fig.colorbar(im_3, ax=ax[2], orientation='vertical', shrink=shrink, pad=pad)
 
         arr_boundaries = np.array(boundaries)
         if args.domain == "icond2":
-            cbar_2.set_ticks(ticks=boundaries[::2], labels=get_ticks(arr_boundaries[::2]), fontsize=14)  # TODO: is fontsize correct?
+            cbar_2.set_ticks(ticks=boundaries[::2], labels=get_ticks(arr_boundaries[::2]), fontsize=14)
         else:
             cbar_2.set_ticks(ticks=boundaries, labels=get_ticks(arr_boundaries))
         if process_rate == "d_qi_dep" and args.domain != "icepop":
@@ -591,6 +591,7 @@ def main():
     parser.add_argument("--date", type=str)
     parser.add_argument("--domain", type=str)
     parser.add_argument("--process_rates", type=str)
+    parser.add_argument("--icon_input_path", type=str)
     parser.add_argument("--output_path", type=str)
     parser.add_argument("--plot_path", type=str)
     parser.add_argument("--prediction_path", type=str)

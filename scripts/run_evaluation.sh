@@ -34,9 +34,9 @@ SEED=42  # INSERT (optional): set the random seed for reproducibility
 PROCESS_RATES="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qi_homhet d_qr_rf d_qr_melt d_qx_riming d_qi_dep"
 
 # Settings for HoreKa HPC system at KIT
-EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+EMAIL=""  # INSERT: set your email address for job notifications
 NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
-ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+ACCOUNT="" # INSERT: set the account to which the compute time should be charged
 CPU_PARTITION=cpuonly  # INSERT: set the CPU partition
 LARGE_PARTITION=large  # INSERT: set the large partition for jobs that require more memory 
 N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
@@ -54,7 +54,7 @@ VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 # INSERT: set the job runtimes (adjust based on the expected runtime and available resources)
 RUNTIME_EVALUATION="00:20:00"
 
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
+OUTPUT_WS=""  # INSERT: Output workspace
 
 #=====================================================================================
 # Directories
@@ -71,10 +71,6 @@ if [ "$ASSIGN_ACCOUNT" = "True" ]; then
 else
 	ASSIGN_ACCOUNT=""
 fi
-if [ ! -d "$ICON_INPUT_PATH" ]; then
-	echo "Error: Workspace $ICON_INPUT_PATH not found."
-	exit 1
-fi
 if [ ! -d $OUTPUT_PATH ]; then
 	if [ ! -d "$OUTPUT_WS" ]; then
 		echo "Error: Output workspace not found."
@@ -87,16 +83,13 @@ fi
 CONFIG="../configs"
 CONFIG_PATH="${OUTPUT_PATH}/configs" # Directory for configuration files
 DATA_PATH="${OUTPUT_PATH}/datasets/classification" # Workspace for generated datasets
-MODEL_PATH="${OUTPUT_PATH}/saved_models/${MODEL_TASK}" # Directory for trained models
+PLOT_PATH="../outputs/plots"
 RESULTS_PATH="${OUTPUT_PATH}/results/${MODEL_TASK}" # Directory for results
 SLURM_PATH="${OUTPUT_PATH}/slurm_files/${MODEL_TASK}" # Directory for slurm files
 TMP_PATH="${OUTPUT_PATH}/tmp/${MODEL_TASK}" # Directory for temporary files
 
 if [ ! -d $CONFIG_PATH ]; then
 	mkdir -p $CONFIG_PATH
-fi
-if [ ! -d $MODEL_PATH ]; then
-	mkdir -p $MODEL_PATH
 fi
 if [ ! -d $RESULTS_PATH ]; then
 	mkdir -p $RESULTS_PATH
@@ -172,7 +165,6 @@ echo " "
 echo "Script started at $(date)" | tee "$log_file"
 echo "Script name: $script_name" | tee -a "$log_file"
 echo " " | tee -a "$log_file"
-echo "Using ICON input path $ICON_INPUT_PATH for ICON input data." | tee -a "$log_file"
 echo "Using data path $DATA_PATH for data." | tee -a "$log_file"
 echo "Using output path $OUTPUT_PATH for output." | tee -a "$log_file"
 echo " " | tee -a "$log_file"
@@ -234,7 +226,6 @@ python -m PRecover.training.combined_evaluation \
 --process_rate="${PROCESS_RATE}" \
 --config_path=${CONFIG_PATH} \
 --data_path="${DATA_PATH}" \
---model_path="${MODEL_PATH}" \
 --output_path="${OUTPUT_PATH}" \
 --plot_path="${PLOT_PATH}" \
 --results_path="${RESULTS_PATH}" \

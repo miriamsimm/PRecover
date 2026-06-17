@@ -50,10 +50,10 @@ class QuantileNN:
     def __init__(
         self, args, num_variables, num_nodes=256, num_layers=3, num_outputs=2, learning_rate=0.001, weight_decay=1e-6,
         batch_size=256, loss_function=quantile_loss, device="cpu", quantiles=[0.05, 0.95], model_task=None,
-        process_rate=None
+        process_rate=None, model_path=None
     ):
         self.process_rate = args.process_rate if process_rate is None else process_rate
-        self.model_path = args.model_path
+        self.model_path = args.model_path if model_path is None else model_path
         self.transform = args.transform
         self.num_variables = num_variables
         self.num_nodes = num_nodes
@@ -362,10 +362,10 @@ class QuantileNN:
 class QuantileRF:
     def __init__(
         self, args, n_estimators=300, max_depth=70, min_samples_split=2, min_samples_leaf=2, max_features=1.0,
-        max_samples=0.75, quantiles=[0.05, 0.95], process_rate=None
+        max_samples=0.75, quantiles=[0.05, 0.95], process_rate=None, model_path=None
     ):
         self.process_rate = args.process_rate if process_rate is None else process_rate
-        self.model_path = args.model_path
+        self.model_path = args.model_path if model_path is None else model_path
         self.transform = args.transform
         self.n_estimators = n_estimators
         self.max_depth = max_depth
@@ -429,10 +429,10 @@ class QuantileXGB:
     def __init__(
         self, args, n_estimators=500, max_depth=10, learning_rate=0.02, min_child_weight=2, subsample=1.0, gamma=0.2,
         reg_alpha=0.1, reg_lambda=0.1, colsample_bytree=1.0, early_stopping_rounds=30,
-        quantiles=[0.05, 0.95], process_rate=None
+        quantiles=[0.05, 0.95], process_rate=None, model_path=None
     ):
         self.process_rate = args.process_rate if process_rate is None else process_rate
-        self.model_path = args.model_path
+        self.model_path = args.model_path if model_path is None else model_path
         self.transform = args.transform
         self.n_estimators = n_estimators
         self.max_depth = max_depth

@@ -16,7 +16,7 @@ from joblib import Parallel, delayed
 import numpy as np
 import pandas as pd
 import xarray as xr
-from PRecover.utils import get_args, ml_prediction, set_seed, transform_features, cqr_prediction
+from PRecover.utils import ml_prediction, set_seed, transform_features, cqr_prediction
 from ConformalMPR.utils import prediction_intervals_scp
 
 
@@ -36,33 +36,6 @@ def predict(args, time_step, params, variables):
     variables: list of input variables for the current process rate (list of str)
 
     """
-
-    # ---------------Argument parsing--------------- #
-    parser = argparse.ArgumentParser()
-    # Runscript flags
-    parser.add_argument("--model_task", type=str)
-    parser.add_argument("--timestep", type=str)
-    parser.add_argument("--integration_mode", type=str)
-    parser.add_argument("--transform", type=str)
-    parser.add_argument("--scaling_method", type=str)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--date", type=str)
-    parser.add_argument("--domain", type=str, default="icond2")
-    parser.add_argument("--process_rate", type=str)
-    parser.add_argument("--prediction_intervals", type=str)
-    parser.add_argument("--config_path", type=str)
-    parser.add_argument("--data_path", type=str)
-    parser.add_argument("--output_path", type=str)
-    parser.add_argument("--prediction_path", type=str)
-    parser.add_argument("--training_path", type=str)
-    parser.add_argument("--config", type=str)
-    # Extra flags
-    parser.add_argument("--classifier", type=str)
-    parser.add_argument("--regressor", type=str)
-    parser.add_argument("--refresh_results", type=str)
-    parser.add_argument("--num_outputs", type=int)
-    args = parser.parse_args()
-    set_seed(args.seed)
 
     if args.prediction_intervals == "True":
         suffix = "_cqr"
@@ -105,6 +78,9 @@ def predict(args, time_step, params, variables):
         df_pos = results_classification[
             results_classification["predicted_class"] == 1
         ].drop(columns="predicted_class")
+        print(f"Classification results for {time_step}: \n{results_classification['predicted_class'].value_counts()}")
+        print(f"Number of positive samples for regression: {len(df_pos)}")
+        print(f"Number of negative samples for regression: {len(df_0)}")
     elif params["num_classes"] == 3:
         df_neg = results_classification[
             results_classification["predicted_class"] == 0
@@ -123,130 +99,141 @@ def predict(args, time_step, params, variables):
     if params["num_classes"] == 3:
         results_regression_neg = df_neg[coord_columns].copy()
 
-    # Invert classification normalisation before applying regression normalisation
-    df_pos = df_pos.drop(columns=coord_columns).to_numpy()
-    df_pos = transform_features(
-        args, df_pos, variables, model_task="classification", direction="apply_inverse"
-    )
-    if params["num_classes"] == 3:
-        df_neg = df_neg.drop(columns=coord_columns).to_numpy()
-        df_neg = transform_features(
-            args, df_neg, variables, model_task="classification", direction="apply_inverse"
+    if len(df_pos) == 0:
+        print(f"No positive samples for regression for {time_step}, skipping regression step.")
+        df_pos = df_0.copy()
+        df_pos[f"{args.process_rate}_predicted"] = np.zeros(len(df_pos))
+    if params["num_classes"] == 3 and len(df_neg) == 0:
+        print(f"No negative samples for regression for {time_step}, skipping regression step.")
+        df_neg = df_0.copy()
+        df_neg[f"{args.process_rate}_predicted"] = np.zeros(len(df_neg))
+        
+    if not (len(df_pos) == 0 and params["num_classes"] == 2) and not (len(df_pos) == 0 and len(df_neg) == 0 and params["num_classes"] == 3): # Only run regression step if there are samples to predict for (otherwise, just keep the zero predictions from the classification step)
+        # Invert classification normalisation before applying regression normalisation
+        df_pos = df_pos.drop(columns=coord_columns).to_numpy()
+        df_pos = transform_features(
+            args, df_pos, variables, model_task="classification", direction="apply_inverse"
         )
-
-    args.num_outputs = 1
-    if params["num_classes"] == 2:
-        filename_regression = (
-            f"{args.prediction_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{time_step}"
-            f"_regression_{args.regressor}{suffix}.parquet"
-        )
-        if not os.path.exists(filename_regression) or args.refresh_results == "True":
-            df_pos = transform_features(
-                args, df_pos, variables, model_task="regression", direction="apply"
-            )
-            results_regression_pos[f"{args.process_rate}_predicted"] = ml_prediction(
-                args, df_pos, model_task="regression", model_type=args.regressor
-            )
-            if args.prediction_intervals == "True":
-                if args.process_rate == "d_qi_homhet":  # scp
-                    q_hat = np.loadtxt(
-                        f"{args.training_path}/conformal_prediction/saved_models/scp/conformal_quantiles/"
-                        f"{args.process_rate}_nn.txt"
-                    )
-                    lower, upper = prediction_intervals_scp(
-                        results_regression_pos[f"{args.process_rate}_predicted"], q_hat
-                    )
-                    lower_rounded, upper_rounded = prediction_intervals_scp(
-                        results_regression_pos[f"{args.process_rate}_predicted"], q_hat, rounded=True
-                    )
-                else:  # cqr
-                    df_pos = transform_features(
-                        args, df_pos, variables, model_task="regression", direction="apply_inverse"
-                    )
-                    df_pos = transform_features(
-                        args, df_pos, variables, model_task="regression", direction="apply", conformal_prediction=True
-                    )
-                    lower, upper, lower_rounded, upper_rounded = cqr_prediction(
-                        args, df_pos, variables
-                    )
-                results_regression_pos[f"{args.process_rate}_predicted_lower_calibrated"] = lower
-                results_regression_pos[f"{args.process_rate}_predicted_upper_calibrated"] = upper
-                results_regression_pos[f"{args.process_rate}_predicted_lower_rounded"] = lower_rounded
-                results_regression_pos[f"{args.process_rate}_predicted_upper_rounded"] = upper_rounded
-            results_regression_pos.to_parquet(filename_regression)
-        else:
-            results_regression_pos = pd.read_parquet(filename_regression)
-
-    elif params["num_classes"] == 3:
-        filename_regression_pos = (
-            f"{args.prediction_path}/{args.process_rate}_pos_{args.integration_mode}_{args.timestep}_{time_step}"
-            f"_regression_{args.regressor}{suffix}.parquet"
-        )
-        filename_regression_neg = (
-            f"{args.prediction_path}/{args.process_rate}_neg_{args.integration_mode}_{args.timestep}_{time_step}"
-            f"_regression_{args.regressor}{suffix}.parquet"
-        )
-        if (
-            not os.path.exists(filename_regression_pos)
-            or not os.path.exists(filename_regression_neg)
-            or args.refresh_results == "True"
-        ):
-            df_pos = transform_features(
-                args, df_pos, variables, model_task="regression",
-                process_rate=args.process_rate + "_pos",
-                direction="apply",
-            )
+        if params["num_classes"] == 3:
+            df_neg = df_neg.drop(columns=coord_columns).to_numpy()
             df_neg = transform_features(
-                args, df_neg, variables, model_task="regression",
-                process_rate=args.process_rate + "_neg",
-                direction="apply",
+                args, df_neg, variables, model_task="classification", direction="apply_inverse"
             )
-            results_regression_pos[f"{args.process_rate}_predicted"] = ml_prediction(
-                args, df_pos, model_task="regression", model_type=args.regressor,
-                process_rate=args.process_rate + "_pos"
+
+        args.num_outputs = 1
+        if params["num_classes"] == 2:
+            filename_regression = (
+                f"{args.prediction_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{time_step}"
+                f"_regression_{args.regressor}{suffix}.parquet"
             )
-            results_regression_neg[f"{args.process_rate}_predicted"] = ml_prediction(
-                args, df_neg, model_task="regression", model_type=args.regressor,
-                process_rate=args.process_rate + "_neg"
+            if not os.path.exists(filename_regression) or args.refresh_results == "True":
+                df_pos = transform_features(
+                    args, df_pos, variables, model_task="regression", direction="apply"
+                )
+
+                results_regression_pos[f"{args.process_rate}_predicted"] = ml_prediction(
+                    args, df_pos, model_task="regression", model_type=args.regressor
+                )
+                if args.prediction_intervals == "True":
+                    if args.process_rate == "d_qi_homhet":  # scp
+                        q_hat = np.loadtxt(
+                            f"{args.training_path}/conformal_prediction/saved_models/scp/conformal_quantiles/"
+                            f"{args.process_rate}_nn.txt"
+                        )
+                        lower, upper = prediction_intervals_scp(
+                            results_regression_pos[f"{args.process_rate}_predicted"], q_hat
+                        )
+                        lower_rounded, upper_rounded = prediction_intervals_scp(
+                            results_regression_pos[f"{args.process_rate}_predicted"], q_hat, rounded=True
+                        )
+                    else:  # cqr
+                        df_pos = transform_features(
+                            args, df_pos, variables, model_task="regression", direction="apply_inverse"
+                        )
+                        df_pos = transform_features(
+                            args, df_pos, variables, model_task="regression", direction="apply", conformal_prediction=True
+                        )
+                        lower, upper, lower_rounded, upper_rounded = cqr_prediction(
+                            args, df_pos, variables
+                        )
+                    results_regression_pos[f"{args.process_rate}_predicted_lower_calibrated"] = lower
+                    results_regression_pos[f"{args.process_rate}_predicted_upper_calibrated"] = upper
+                    results_regression_pos[f"{args.process_rate}_predicted_lower_rounded"] = lower_rounded
+                    results_regression_pos[f"{args.process_rate}_predicted_upper_rounded"] = upper_rounded
+                results_regression_pos.to_parquet(filename_regression)
+            else:
+                results_regression_pos = pd.read_parquet(filename_regression)
+
+        elif params["num_classes"] == 3:
+            filename_regression_pos = (
+                f"{args.prediction_path}/{args.process_rate}_pos_{args.integration_mode}_{args.timestep}_{time_step}"
+                f"_regression_{args.regressor}{suffix}.parquet"
             )
-            if args.prediction_intervals == "True":
+            filename_regression_neg = (
+                f"{args.prediction_path}/{args.process_rate}_neg_{args.integration_mode}_{args.timestep}_{time_step}"
+                f"_regression_{args.regressor}{suffix}.parquet"
+            )
+            if (
+                not os.path.exists(filename_regression_pos)
+                or not os.path.exists(filename_regression_neg)
+                or args.refresh_results == "True"
+            ):
                 df_pos = transform_features(
                     args, df_pos, variables, model_task="regression",
-                    process_rate=args.process_rate + "_pos", direction="apply_inverse"
+                    process_rate=args.process_rate + "_pos",
+                    direction="apply",
                 )
                 df_neg = transform_features(
                     args, df_neg, variables, model_task="regression",
-                    process_rate=args.process_rate + "_neg", direction="apply_inverse"
+                    process_rate=args.process_rate + "_neg",
+                    direction="apply",
                 )
-                df_pos = transform_features(
-                    args, df_pos, variables, model_task="regression",
-                    process_rate=args.process_rate + "_pos", direction="apply",
-                    conformal_prediction=True
+                results_regression_pos[f"{args.process_rate}_predicted"] = ml_prediction(
+                    args, df_pos, model_task="regression", model_type=args.regressor,
+                    process_rate=args.process_rate + "_pos"
                 )
-                df_neg = transform_features(
-                    args, df_neg, variables, model_task="regression",
-                    process_rate=args.process_rate + "_neg", direction="apply",
-                    conformal_prediction=True
+                results_regression_neg[f"{args.process_rate}_predicted"] = ml_prediction(
+                    args, df_neg, model_task="regression", model_type=args.regressor,
+                    process_rate=args.process_rate + "_neg"
                 )
-                lower_pos, upper_pos, lower_rounded_pos, upper_rounded_pos = cqr_prediction(
-                    args, df_pos, variables, process_rate=args.process_rate + "_pos"
-                )
-                lower_neg, upper_neg, lower_rounded_neg, upper_rounded_neg = cqr_prediction(
-                    args, df_neg, variables, process_rate=args.process_rate + "_neg"
-                )
-                results_regression_pos[f"{args.process_rate}_predicted_lower_calibrated"] = lower_pos
-                results_regression_pos[f"{args.process_rate}_predicted_upper_calibrated"] = upper_pos
-                results_regression_pos[f"{args.process_rate}_predicted_lower_rounded"] = lower_rounded_pos
-                results_regression_pos[f"{args.process_rate}_predicted_upper_rounded"] = upper_rounded_pos
-                results_regression_neg[f"{args.process_rate}_predicted_lower_calibrated"] = lower_neg
-                results_regression_neg[f"{args.process_rate}_predicted_upper_calibrated"] = upper_neg
-                results_regression_neg[f"{args.process_rate}_predicted_lower_rounded"] = lower_rounded_neg
-                results_regression_neg[f"{args.process_rate}_predicted_upper_rounded"] = upper_rounded_neg
-            results_regression_pos.to_parquet(filename_regression_pos)
-            results_regression_neg.to_parquet(filename_regression_neg)
-        else:
-            results_regression_pos = pd.read_parquet(filename_regression_pos)
-            results_regression_neg = pd.read_parquet(filename_regression_neg)
+                if args.prediction_intervals == "True":
+                    df_pos = transform_features(
+                        args, df_pos, variables, model_task="regression",
+                        process_rate=args.process_rate + "_pos", direction="apply_inverse"
+                    )
+                    df_neg = transform_features(
+                        args, df_neg, variables, model_task="regression",
+                        process_rate=args.process_rate + "_neg", direction="apply_inverse"
+                    )
+                    df_pos = transform_features(
+                        args, df_pos, variables, model_task="regression",
+                        process_rate=args.process_rate + "_pos", direction="apply",
+                        conformal_prediction=True
+                    )
+                    df_neg = transform_features(
+                        args, df_neg, variables, model_task="regression",
+                        process_rate=args.process_rate + "_neg", direction="apply",
+                        conformal_prediction=True
+                    )
+                    lower_pos, upper_pos, lower_rounded_pos, upper_rounded_pos = cqr_prediction(
+                        args, df_pos, variables, process_rate=args.process_rate + "_pos"
+                    )
+                    lower_neg, upper_neg, lower_rounded_neg, upper_rounded_neg = cqr_prediction(
+                        args, df_neg, variables, process_rate=args.process_rate + "_neg"
+                    )
+                    results_regression_pos[f"{args.process_rate}_predicted_lower_calibrated"] = lower_pos
+                    results_regression_pos[f"{args.process_rate}_predicted_upper_calibrated"] = upper_pos
+                    results_regression_pos[f"{args.process_rate}_predicted_lower_rounded"] = lower_rounded_pos
+                    results_regression_pos[f"{args.process_rate}_predicted_upper_rounded"] = upper_rounded_pos
+                    results_regression_neg[f"{args.process_rate}_predicted_lower_calibrated"] = lower_neg
+                    results_regression_neg[f"{args.process_rate}_predicted_upper_calibrated"] = upper_neg
+                    results_regression_neg[f"{args.process_rate}_predicted_lower_rounded"] = lower_rounded_neg
+                    results_regression_neg[f"{args.process_rate}_predicted_upper_rounded"] = upper_rounded_neg
+                results_regression_pos.to_parquet(filename_regression_pos)
+                results_regression_neg.to_parquet(filename_regression_neg)
+            else:
+                results_regression_pos = pd.read_parquet(filename_regression_pos)
+                results_regression_neg = pd.read_parquet(filename_regression_neg)
 
     # ---------- Merge and write final result ---------- #
     filename_results = (
@@ -289,7 +276,34 @@ def main():
     """ Run the two-step prediction pipeline for all time steps of one date.
     """
 
-    args = get_args()
+    # ---------------Argument parsing--------------- #
+    parser = argparse.ArgumentParser()
+    # Runscript flags
+    parser.add_argument("--model_task", type=str)
+    parser.add_argument("--timestep", type=str)
+    parser.add_argument("--integration_mode", type=str)
+    parser.add_argument("--transform", type=str)
+    parser.add_argument("--scaling_method", type=str)
+    parser.add_argument("--sample_size", type=float)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--date", type=str)
+    parser.add_argument("--domain", type=str, default="icond2")
+    parser.add_argument("--process_rate", type=str)
+    parser.add_argument("--prediction_intervals", type=str)
+    parser.add_argument("--config_path", type=str)
+    parser.add_argument("--data_path", type=str)
+    parser.add_argument("--output_path", type=str)
+    parser.add_argument("--prediction_path", type=str)
+    parser.add_argument("--training_path", type=str)
+    parser.add_argument("--config", type=str)
+    # Extra flags
+    parser.add_argument("--current_process_rate", type=str)
+    parser.add_argument("--n_tasks", type=float)
+    parser.add_argument("--classifier", type=str)
+    parser.add_argument("--regressor", type=str)
+    parser.add_argument("--refresh_results", type=str)
+    parser.add_argument("--num_outputs", type=int)
+    args = parser.parse_args()
     set_seed(args.seed)
 
     config_path = Path(args.config).resolve()
@@ -311,6 +325,8 @@ def main():
     args.classifier = params["classifier"]
     args.regressor = params["regressor"]
     print(f"Classifier {args.classifier}, regressor: {args.regressor}.")
+    args.current_process_rate = args.process_rate
+    args.cqr_model = "nn"
 
     # Build list of YYYYMMDD_HHMMSS time steps for the requested date
     time_interval = {
@@ -318,7 +334,7 @@ def main():
     }[args.timestep]
 
     duration = 12 * 3600 if args.domain == "mosaic" else 24 * 3600
-    start = datetime.strptime(args.date + ("040000" if args.domain == "mosaic" else "000000"), "%Y%m%d_%H%M%S")
+    start = datetime.strptime(args.date + ("040000" if args.domain == "mosaic" else "000000"), "%Y%m%d%H%M%S")
     list_of_times = [
         (
             start + timedelta(seconds=t)

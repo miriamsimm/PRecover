@@ -1,0 +1,357 @@
+test -r /etc/ksh.kshrc && . /etc/ksh.kshrc
+# "set -x" prints executed shell commands on screen, "set +x" disables it
+set -x
+
+export OMP_NUM_THREADS=1
+export NC_BLOCKSIZE=32mb
+export F_PROGINF=DETAIL
+export MPIPROGINF=ALL_DETAIL
+# export GRIB_API_IO_BUFFER_SIZE=536870912
+# export GRIB_GRIBEX_MODE_ON=1
+# export FILE_BUFSIZE=512MB
+# export F_ERRCNT=0
+# export MPIMULTITASKMIX=ON
+# export KMP_STACKSIZE=500000000
+# export MPIEXPORT="F_ERRCNT MPIPROGINF F_PROGINF NC_BLOCKSIZE MPIMULTITASKMIX OMP_NUM_THREADS GRIB_API_IO_BUFFER_SIZE GRIB_GRIBEX_MODE_ON FILE_BUFSIZE GRIB_API_VERSION GRIB_API GRIB_SAMPLES_PATH GRIB_TEMPLATES_PATH GRIB_API_INCLUDE GRIB_API_LIB"
+ulimit -a
+ulimit -s unlimited
+rev=832
+
+# SETTINGS: DIRECTORIES AND INPUT/OUTPUT FILE NAMES --------------------------
+
+# directory containing DWD icon tools binaries
+ICONTOOLS_DIR=/home/hk-project-aci/gk5026/icontools/icontools-2.4.13/icontools
+
+# file name of input grid
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/Global/icon_grid_0026_R03B07_G.nc'
+INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/60N_90N_seasalt/iconR3B08_DOM01.nc'
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/pole/iconR3B10_DOM01.nc'
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_3rd_sept/iconR3B12_DOM01.nc'
+#INGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_0104Sept2020/iconR3B12_DOM01.nc'
+
+# file name of limited-area (output) grid
+#LOCALGRID='/home/hk-project-aci/gk5026/Viktoria/Viktorias_simulation/iconR3B12_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_3rd_sept/iconR3B12_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B12_0104Sept2020/iconR3B12_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_3rd_sept/iconR3B14_DOM01.nc'
+LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/pole/iconR3B10_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_3rd_sept_0.3r/iconR3B14_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_3rd_sept_0.15r/iconR3B14_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B14_1st_sept/iconR3B14_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/pole/iconR3B10_DOM01.nc'
+#LOCALGRID='/home/hk-project-aci/gk5026/Grids_ExtData/grids/R3B13_3rdsept/iconR3B13_DOM01.nc'
+
+
+# directory containing data files which shall be mapped to limited-area grid
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/1SEPT/1st_sept_domain1_ref_inwp4'
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/3SEPT/3rd_sept_domain2_ref'
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/3SEPT/3rd_sept_domain2_IFS'
+#DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/domain4_0309_R3B12_ref_ICON_poly'
+DATADIR='/hkfs/work/workspace/scratch/gk5026-workspace01/domain1_ICON_0901_0903_dt'
+#DATADIR='/lsdf/kit/imk-tro/projects/MOD/Gruppe_Hoose/gk5026/sept/R3B12/domain3_0309_R3B12_ref_ICON_poly'
+
+
+DATAFILELIST=$(find ${DATADIR}/init_DOM01_20200901T040000Z.nc) #init_DOM01_20080830T070000Z.nc)
+
+# output directory for extracted boundary data:
+OUTDIR='/hkfs/work/workspace/scratch/gk5026-workspace01/remap_R3B10_0102'
+
+#-----------------------------------------------------------------------------
+
+BINARY_ICONSUB=iconsub
+BINARY_REMAP=iconremap
+AUXGRID=auxgrid
+
+
+
+#-----------------------------------------------------------------------------
+# Remap inital data onto local (limited-area) grid
+#-----------------------------------------------------------------------------
+
+mkdir -p ${OUTDIR}
+
+script_name=$(basename -- "$0")
+cp $script_name ${OUTDIR}/
+cd ${OUTDIR}
+
+# clearing old stuff
+rm -f ncstorage.tmp*
+rm -f nml.log  NAMELIST_ICONSUB NAMELIST_ICONREMAP NAMELIST_ICONREMAP_FIELDS
+
+
+set -x
+cat > NAMELIST_ICONREMAP_FIELDS << EOF_2A
+&input_field_nml    
+ inputname      = "z_ifc"         
+ outputname     = "HHL"        
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "temp"         
+ outputname     = "T"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "pres"         
+ outputname     = "P"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "u"         
+ outputname     = "U"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "v"         
+ outputname     = "V"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "w"         
+ outputname     = "W"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "qv"         
+ outputname     = "QV"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "qc"         
+ outputname     = "QC"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "qi"         
+ outputname     = "QI"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "qr"         
+ outputname     = "QR"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "qs"         
+ outputname     = "QS"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "qg"         
+ outputname     = "QG"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "t_g"         
+ outputname     = "T_G"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "t_ice"         
+ outputname     = "T_ICE"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "h_ice"         
+ outputname     = "H_ICE"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "t_mnw_lk"         
+ outputname     = "T_MNW_LK"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "t_wml_lk"         
+ outputname     = "T_WML_LK"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "h_ml_lk"         
+ outputname     = "H_ML_LK"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "t_bot_lk"         
+ outputname     = "T_BOT_LK"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "c_t_lk"         
+ outputname     = "C_T_LK"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "qv_s"         
+ outputname     = "QV_S"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "t_so"         
+ outputname     = "T_SO"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "w_so"         
+ outputname     = "W_SO"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "smi"         
+ outputname     = "SMI"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "w_so_ice"         
+ outputname     = "W_SO_ICE"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "fr_land"         
+ outputname     = "FR_LAND"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "fr_seaice"         
+ outputname     = "FR_ICE"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "freshsnow"         
+ outputname     = "FRESHSNW"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "gz0"         
+ outputname     = "Z0"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "alb_si"         
+ outputname     = "ALB_SEAICE"          
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "tke"         
+ outputname     = "TKE"          
+ intp_method    = 3
+/
+EOF_2A
+
+
+
+cat >> NAMELIST_ICONREMAP_FIELDS << EOF_2B
+!
+&input_field_nml
+ inputname      = "t_snow"         
+ outputname     = "T_SNOW"
+ var_in_mask    = "fr_land"
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "rho_snow"         
+ outputname     = "RHO_SNOW"
+ var_in_mask    = "fr_land"
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "w_snow"         
+ outputname     = "W_SNOW"
+ var_in_mask    = "fr_land"
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "h_snow"         
+ outputname     = "H_SNOW"
+ var_in_mask    = "fr_land"
+ intp_method    = 3
+/
+!
+&input_field_nml
+ inputname      = "w_i"         
+ outputname     = "W_I"          
+ var_in_mask    = "fr_land"
+ intp_method    = 3
+/
+
+EOF_2B
+
+set -x
+cat NAMELIST_ICONREMAP_FIELDS
+
+
+#-----------------------------------------------------------------------------
+# loop over file list:
+
+echo ${DATAFILELIST}
+for datafilename in ${DATAFILELIST} ; do
+
+datafile="${datafilename##*/}"  # get filename without path
+outdatafile=${datafile%.*}      # get filename without suffix
+
+cat > NAMELIST_ICONREMAP << EOF_2E
+&remap_nml
+ in_grid_filename  = '${INGRID}'
+ in_filename       = '${DATADIR}/${datafile}'
+ in_type           = 2
+ out_grid_filename = '${LOCALGRID}'
+ out_filename      = '${OUTDIR}/${outdatafile}.nc'
+ out_type          = 2
+ out_filetype      = 4
+ l_have3dbuffer    = .false.
+ ncstorage_file    = "ncstorage.tmp"
+/
+EOF_2E
+
+
+cat > job_remap_ini << ENDFILE
+#!/bin/bash -l
+cd ${OUTDIR}
+module purge
+#module add compiler/intel/19.1 mpi/impi/2020 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+module add compiler/intel/2022.0.2 mpi/impi/2021.5.1 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.25.0
+mpirun ${ICONTOOLS_DIR}/${BINARY_REMAP} -v --remap_nml NAMELIST_ICONREMAP --input_field_nml NAMELIST_ICONREMAP_FIELDS 2>&1
+
+ENDFILE
+
+chmod +x job_remap_ini
+sbatch -A hk-project-aci --partition cpuonly -N 2 --ntasks-per-node=1 --time=00:10:00 --mem=24320mb --job-name=remap_ini --output=remap_ini.out ${OUTDIR}/job_remap_ini
+
+
+done
+
+exit
+#-----------------------------------------------------------------------------

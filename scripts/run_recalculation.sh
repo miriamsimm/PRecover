@@ -37,9 +37,9 @@ DOMAIN="ICON_D2"
 PROCESS_RATES="d_qr_ac d_qr_acc d_qnc_sc d_qnr_sc d_qr_evap d_qr_rf d_qr_melt d_qi_dep"
 
 # Settings for HoreKa HPC system at KIT
-EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+EMAIL=""  # INSERT: set your email address for job notifications
 NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
-ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+ACCOUNT=""  # INSERT: set the account to which the compute time should be charged
 CPU_PARTITION=cpuonly  # INSERT: set the CPU partition
 N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
 CPU_PER_TASK=1  # INSERT: set the number of CPUs per task
@@ -58,13 +58,12 @@ RUNTIME_RECALCULATION="00:07:00"
 
 # INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
 # IMPORTANT: The scripts assume that inside the ICON_INPUT_PATH, the data is organized in subdirectories named "icon_run_DATE_INTEGRATION_MODE_TIMESTEP" (e.g. "icon_run_20230623_inst_10min") and "icon_init_DATE" (e.g. "icon_init_20230623"). Please make sure that your data is organized in this way.
-if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
-	ICON_INPUT_PATH="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
-else
-	ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-icon_output"
-fi
+ICON_INPUT_PATH="" 
+# Example: ".../...-icon_output"
+
 # ICON_INPUT_PATH="" # Workspace where ICON output is stored
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
+OUTPUT_WS=""  # INSERT: Output workspace
+# Example: "/.../...-output_microphysical_analysis"
 
 #=====================================================================================
 # Directories

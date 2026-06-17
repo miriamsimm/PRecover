@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import random
+import sys
+import yaml
 import numpy as np
 import pandas as pd
 from sklearn.metrics import (
@@ -17,11 +19,10 @@ from sklearn.metrics import (
 )
 import torch
 import xarray as xr
-from PRecover.utils import ml_prediction, transform_features
-from PRecover.utils import preprocessing as preprocessing_classification
+from PRecover.models import RF, XGB, NN
 
 
-def get_args():  # TODO: could I also use the function from PRecover.utils here to avoid code duplication?
+def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", type=str)
     parser.add_argument("--process_rate", type=str)
@@ -29,7 +30,6 @@ def get_args():  # TODO: could I also use the function from PRecover.utils here 
     parser.add_argument("--input_data_classification", type=str)
     parser.add_argument("--output_path", type=str)
     parser.add_argument("--model_path", type=str)
-    parser.add_argument("--results_path", type=str)
     parser.add_argument("--config")
     parser.add_argument("--timestep", type=str)
     parser.add_argument("--integration_mode", type=str)
@@ -57,7 +57,7 @@ def set_seed(seed=42):
 
 def preprocessing(
     args, variables, dataset, dates=None, num_samples=None,
-    mean=None, std=None, min_val=None, max_val=None, max_abs=None
+    mean=None, std=None, min_val=None, max_val=None, max_abs=None, prediction=False
 ):
     """ Preprocess and load ICON data.
 
@@ -79,20 +79,38 @@ def preprocessing(
 
     """
 
-    file_path = f"{args.results_path}/preprocessed_data"
-    if not os.path.exists(file_path):
-        os.makedirs(file_path)
-    filename = f"{file_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+    if prediction and args.model_task != "prediction":
+        base_path = Path(args.output_path).parents[0]
+        input_data_regression = f"{base_path}/{args.integration_mode}_{args.timestep}/datasets/regression"
+        input_data_classification = f"{base_path}/{args.integration_mode}_{args.timestep}/datasets/classification"
+        file_path = f"{args.output_path}/conformal_prediction/preprocessed_data"
+        filename = f"{file_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+    elif prediction and args.model_task == "prediction":
+        base_path = Path(args.output_path).parents[1]
+        input_data_regression = f"{base_path}/{args.integration_mode}_{args.timestep}/datasets/regression"
+        input_data_classification = f"{base_path}/{args.integration_mode}_{args.timestep}/datasets/classification"
+        file_path = f"{base_path}/{args.integration_mode}_{args.timestep}/conformal_prediction/preprocessed_data"
+        filename = f"{file_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+    else:
+        file_path = f"{args.output_path}/preprocessed_data"
+        os.makedirs(file_path, exist_ok=True)
+        filename = f"{file_path}/{args.process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+        input_data_regression = args.input_data_regression
+        input_data_classification = args.input_data_classification
 
     if not os.path.exists(filename) and all(
-        os.path.exists(f"{args.input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+        os.path.exists(f"{input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
         for date in dates
     ):
         data = pd.concat(
             [
                 xr.open_dataset(
-                    f"{args.input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
-                    ).to_dataframe().reset_index(drop=True)[variables] for date in dates
+                    f"{input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc",
+                    engine="netcdf4"
+                )
+                .to_dataframe()
+                .reset_index(drop=True)[variables]
+                for date in dates
             ]
         ).to_numpy()
 
@@ -110,31 +128,41 @@ def preprocessing(
                 sampling_indices = np.random.choice(len(data[:, -1]), size=int(num_samples), replace=False)
                 data = data[sampling_indices]
             except ValueError:
-                print(f"Not enough samples available to sample {num_samples} samples. Sampling all available samples: {len(data[:, -1])}.")
+                print(
+                    f"Not enough samples available to sample {num_samples} samples."
+                    f" Sampling all available samples: {len(data[:, -1])}."
+                )
 
         # -----Calibration data----- #
         if dataset == "training":
             num_samples_calibration = 1.25e6
             if not os.path.exists(filename) and all(
-                os.path.exists(f"{args.input_data_classification}/{args.current_process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+                os.path.exists(f"{input_data_classification}/{args.current_process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
                 for date in dates
             ):
                 data_calibration = pd.concat(
                     [
                         xr.open_dataset(
-                            f"{args.input_data_classification}/{args.current_process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
-                            ).to_dataframe().reset_index(drop=True)[variables] for date in dates
+                            f"{input_data_classification}/{args.current_process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc",
+                            engine="netcdf4"
+                        )
+                        .to_dataframe()
+                        .reset_index(drop=True)[variables]
+                        for date in dates
                     ]
                     ).to_numpy()
 
-                _, _, mean_cal, std_cal, min_cal, max_cal, max_abs_cal = preprocessing_classification(
+                _, _, mean_cal, std_cal, min_cal, max_cal, max_abs_cal, _ = preprocessing_classification(
                     args,
                     variables=variables,
                     dataset="training",
+                    dates=dates,
                 )
                 data_calibration[:, :-1] = transform_features(
-                    args, mean_cal, std_cal, min_cal, max_cal, max_abs_cal, data_calibration[:, :-1], direction="apply"
+                    args, data_calibration[:, :-1],
+                    mean=mean_cal, std=std_cal, min_val=min_cal, max_val=max_cal, max_abs=max_abs_cal
                 )
+
                 if args.process_rate in [
                     "d_qnc_sc", "d_qnr_sc_neg", "d_qi_dep_neg", "d_qs_dep_neg", "d_qg_dep_neg", "d_qh_dep_neg"
                 ]:
@@ -181,8 +209,8 @@ def preprocessing(
                 except ValueError:
                     print(f"Not enough samples available to sample {num_samples_calibration} calibration samples. Sampling all available samples: {len(data_calibration[:, -1])}.")
                 data_calibration[:, :-1] = transform_features(
-                    args, mean_cal, std_cal, min_cal, max_cal, max_abs_cal, data_calibration[:, :-1],
-                    direction="apply_inverse"
+                    args, data_calibration[:, :-1], direction="apply_inverse",
+                    mean=mean_cal, std=std_cal, min_val=min_cal, max_val=max_cal, max_abs=max_abs_cal
                 )
         if mean is None or std is None or min_val is None or max_val is None or max_abs is None:
             mean = np.mean(data[:, :-1], axis=0)
@@ -191,14 +219,16 @@ def preprocessing(
             max_val = np.max(data[:, :-1], axis=0)
             max_abs = np.abs(np.max(data[:, :-1], axis=0))
         data[:, :-1] = transform_features(
-            args, mean, std, min_val, max_val, max_abs, data[:, :-1], direction="apply"
+            args, data[:, :-1], direction="apply",
+            mean=mean, std=std, min_val=min_val, max_val=max_val, max_abs=max_abs
         )
         if args.transform == "log":
             data[:, -1] = np.log(data[:, -1])
 
         if dataset == "training":
             data_calibration[:, :-1] = transform_features(
-                args, mean, std, min_val, max_val, max_abs, data_calibration[:, :-1], direction="apply"
+                args, data_calibration[:, :-1], direction="apply",
+                mean=mean, std=std, min_val=min_val, max_val=max_val, max_abs=max_abs
             )
             data_calibration[:, -1] = np.log(data_calibration[:, -1])
             save_calibration_data = {
@@ -225,7 +255,7 @@ def preprocessing(
         labels = data[:, -1]
     elif os.path.exists(filename) and all(
         os.path.exists(
-            f"{args.input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+            f"{input_data_regression}/{args.process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
             ) for date in dates
     ):
         data = np.load(filename)
@@ -442,3 +472,194 @@ def prediction_intervals_cqr(predicted_lower_quantile, predicted_upper_quantile,
         lower = 10**np.floor(lp)
         upper = 10**np.ceil(up)
     return lower, upper
+
+
+# ---------------Imported/copied from PRecover.utils--------------- #
+def preprocessing_classification(
+    args, variables, dataset, dates=None, num_samples=None,
+    mean=None, std=None, min_val=None, max_val=None, max_abs=None,
+    model_task=None, process_rate=None
+):
+    """ Preprocess and load ICON data.
+
+    Parameters
+    ----------
+    args: command line arguments
+    variables: list of variable names (features and target; str)
+    dataset: "training", "validation", or "test" (str)
+    dates: list of dates for the respective dataset (str)
+    num_samples: number of samples to be drawn from the dataset (int)
+    mean, std, min_val, max_val, max_abs: normalization parameters
+        (if None, they will be computed from the data)
+
+    Returns
+    ----------
+    features: input features (numpy array)
+    labels: target labels (numpy array)
+    mean, std, min_val, max_val, max_abs: normalization parameters
+    tot_num: total number of samples in the dataset (int)
+
+    """
+
+    process_rate = args.process_rate if process_rate is None else process_rate
+
+    file_path = (
+        f"{args.output_path}/{args.integration_mode}_{args.timestep}/preprocessed_data/classification"
+    )
+    data_path = f"{args.output_path}/{args.integration_mode}_{args.timestep}/datasets/classification"
+
+    os.makedirs(file_path, exist_ok=True)
+    filename = (
+        f"{file_path}/{process_rate}_{args.integration_mode}_{args.timestep}_{dataset}.npz"
+    )
+
+    if not os.path.exists(filename) and all(
+        os.path.exists(f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc")
+        for date in dates
+    ):
+        print("Preprocessed classification data not found.")
+
+    elif os.path.exists(filename) and all(
+        os.path.exists(
+            f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+        ) for date in dates
+    ):
+        data = np.load(filename)
+        features = data["features"]
+        labels = data["labels"]
+        labels_class = data["labels_class"] if "labels_class" in data.files else None
+        mean = data["mean"] if "mean" in data.files else None
+        std = data["std"] if "std" in data.files else None
+        min_val = data["min_val"] if "min_val" in data.files else None
+        max_val = data["max_val"] if "max_val" in data.files else None
+        max_abs = data["max_abs"] if "max_abs" in data.files else None
+        tot_num = int(args.sample_size / 0.8)
+        data.close()
+    else:
+        raise FileNotFoundError("Data files not found.")
+
+    labels = labels_class if model_task == "classification" else labels
+    return features, labels, mean, std, min_val, max_val, max_abs, tot_num
+
+
+def transform_features(
+    args, X, direction="apply",
+    mean=None, std=None, min_val=None, max_val=None, max_abs=None
+):
+    """ Apply or inverse normalization to features.
+
+    Parameters
+    ----------
+    args: command line arguments
+    X: input features (numpy array)
+    variables: list of variable names (features and target; str)
+    model_task: "classification", "regression" or "prediction" (str)
+    process_rate: process rate for prediction (str, optional)
+    direction: "apply" or "apply_inverse" (str)
+
+    Returns
+    ----------
+    transformed features (numpy array)
+
+    """
+
+    if direction == "apply":
+        if args.scaling_method == "z":
+            X = (X - mean) / std
+        elif args.scaling_method == "maxabs":
+            X = X / max_abs
+        elif args.scaling_method == "minmax":
+            X = (X - min_val) / (max_val - min_val)
+    elif direction == "apply_inverse":
+        if args.scaling_method == "z":
+            X = X * std + mean
+        elif args.scaling_method == "maxabs":
+            X = X * max_abs
+        elif args.scaling_method == "minmax":
+            X = X * (max_val - min_val) + min_val
+    return X
+
+
+def ml_prediction(
+    args, X, model_task, model_type, process_rate=None
+):
+    """ Load a trained model and return predictions.
+
+    Parameters
+    ----------
+    args: command line arguments
+    X: input features (numpy array)
+    model_task: "classification", "regression", "prediction" (str)
+    model_type: "nn", "rf", "xgb" (str)
+
+    Returns
+    ----------
+    predicted values (numpy array)
+
+    """
+
+    process_rate = args.process_rate if process_rate is None else process_rate
+    file_path = f"{args.output_path}/{args.integration_mode}_{args.timestep}"
+
+    with open(f"{file_path}/configs/config_{process_rate}.yml", "r") as f:
+        model_params = yaml.safe_load(f)
+    model_params = model_params[model_task][model_type]
+
+    if model_type == "nn":
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}.pt"
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        model = NN(
+            args,
+            num_nodes=model_params["hyperparameters"]["num_nodes"],
+            num_layers=model_params["hyperparameters"]["num_layers"],
+            learning_rate=model_params["hyperparameters"]["learning_rate"],
+            weight_decay=model_params["hyperparameters"]["weight_decay"],
+            batch_size=model_params["hyperparameters"]["batch_size"],
+            loss=model_params["hyperparameters"]["loss"],
+            activation_function=model_params["hyperparameters"]["activation_function"],
+            num_variables=X.shape[1],
+            device=device,
+            model_task=model_task,
+            process_rate=process_rate,
+            model_path=model_path
+        )
+
+    elif model_type == "rf":
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}"
+        model = RF(
+            args,
+            n_estimators=model_params["hyperparameters"]["n_estimators"],
+            max_depth=model_params["hyperparameters"]["max_depth"],
+            min_samples_split=model_params["hyperparameters"]["min_samples_split"],
+            min_samples_leaf=model_params["hyperparameters"]["min_samples_leaf"],
+            max_features=model_params["hyperparameters"]["max_features"],
+            max_samples=model_params["hyperparameters"]["max_samples"],
+            model_task=model_task,
+            process_rate=process_rate,
+            model_path=model_path
+        )
+    elif model_type == "xgb":
+        model_path = f"{file_path}/saved_models/{model_task}/{model_type}_{process_rate}"
+        model = XGB(
+            args,
+            n_estimators=model_params["hyperparameters"]["n_estimators"],
+            max_depth=model_params["hyperparameters"]["max_depth"],
+            learning_rate=model_params["hyperparameters"]["learning_rate"],
+            gamma=model_params["hyperparameters"]["gamma"],
+            min_child_weight=model_params["hyperparameters"]["min_child_weight"],
+            subsample=model_params["hyperparameters"]["subsample"],
+            colsample_bytree=model_params["hyperparameters"]["colsample_bytree"],
+            reg_alpha=model_params["hyperparameters"]["reg_alpha"],
+            reg_lambda=model_params["hyperparameters"]["reg_lambda"],
+            model_task=model_task,
+            process_rate=process_rate,
+            model_path=model_path
+        )
+
+    if os.path.exists(model_path):
+        model.load()
+        print(f"Model loaded from {model_path}")
+    else:
+        print(f"{model_task.capitalize()} {model_type.upper()} model not found.")
+        sys.exit(1)
+    return model.predict(X)

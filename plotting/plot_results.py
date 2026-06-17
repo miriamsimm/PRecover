@@ -103,13 +103,12 @@ PROCESS_RATES_NAMEBREAK = {
     "QC_RIME_GH": "QC\n_RIME_GH", "QR_RIME_GH": "QR\n_RIME_GH", "QS_DEP": "QS_DEP", "QS_DEP_POS": "QS_DEP\n(POS)",
     "QS_DEP_NEG": "QS_DEP\n(NEG)", "QG_DEP": "QG_DEP", "QG_DEP_POS": "QG_DEP\n(POS)", "QG_DEP_NEG": "QG_DEP\n(NEG)",
     "QH_DEP": "QH_DEP", "QH_DEP_POS": "QH_DEP\n(POS)", "QH_DEP_NEG": "QH_DEP\n(NEG)",
-    # Appendix comparison variants
-    "QI_HOM_WIND":    r"QI\_HOM, with $u,v,w$",
-    "QI_HOMHET_WIND": r"QI\_HET, with $u,v,w$",
-    "QC_MELT_WIND":   r"QC\_MELT, with $u,v,w$",
-    "QR_AC_AVG": "QR\\_AC\n(avg.)", "QR_AC_THR": "QR\\_AC\n(thr.)",
-    "QR_ACC_AVG": "QR\\_ACC\n(avg.)", "QR_ACC_THR": "QR\\_ACC\n(thr.)",
-    "QR_EVAP_AVG": "QR\\_EVAP\n(avg.)", "QR_EVAP_THR": "QR\\_EVAP\n(thr.)",
+    "QI_HOM_WIND": "QI_HOM,\n"r"with $u$, $v$, $w$",
+    "QI_HOMHET_WIND": "QI_HET,\n"r"with $u$, $v$, $w$",
+    "QC_MELT_WIND": "QC_MELT,\n"r"with $u$, $v$, $w$",
+    "QR_AC_AVG": "QR_AC\n(averaged)", "QR_AC_THR": "QR_AC\n(adaptive threshold)",
+    "QR_ACC_AVG": "QR_ACC\n(averaged)", "QR_ACC_THR": "QR_ACC\n(adaptive threshold)",
+    "QR_EVAP_AVG": "QR_EVAP\n(averaged)", "QR_EVAP_THR": "QR_EVAP\n(adaptive threshold)",
 }
 
 PROCESS_RATES_NAMEBREAK_LONG = {
@@ -127,17 +126,11 @@ PROCESS_RATES_NAMEBREAK_LONG = {
     "QI_DEP": "Ice dep.\n(QI\\_DEP)",
 }
 
-# TIME_STEP_NAMES = {
-#     "inst_10min": "Inst., 10 min",
-#     "acc_1min":   "Acc., 1 min",
-#     "acc_10min":  "Acc., 10 min",
-#     "acc_30min":  "Acc., 30 min",
-# }
 TIME_STEP_NAMES = {
-    "inst_10min": f"Instantaneous process rates, 10 min output time step",
-    "acc_1min": f"Accumulated process rates, 1 min output time step",
-    "acc_10min": f"Accumulated process rates, 10 min output time step",
-    "acc_30min": f"Accumulated process rates, 30 min output time step",
+    "inst_10min": "Instantaneous process rates, 10 min output time step",
+    "acc_1min": "Accumulated process rates, 1 min output time step",
+    "acc_10min": "Accumulated process rates, 10 min output time step",
+    "acc_30min": "Accumulated process rates, 30 min output time step",
 }
 
 
@@ -211,14 +204,13 @@ def bar_plots_evaluation_results(args, plot_type):
                 ts = time_step
             if plot_type == "conformal_prediction":
                 suffix = "_scp" if process_rate == "QI_HOMHET_SCP" else "_cqr_qnn"
+                suffix += ".txt"
                 process_rate = process_rate.replace("QI_HOMHET_SCP", "QI_HOMHET")
             else:
-                suffix = ""
+                suffix = ".txt"
             filename = (
-                f"{args.output_path}/{ts}/results/evaluation/d_{process_rate.lower()}"
-                + "_combined_evaluation"
+                f"{args.output_path}/{ts}/results/evaluation/combined_evaluation_d_{process_rate.lower()}"
                 + suffix
-                + ".txt"
             )
             try:
                 with open(filename, "r") as f:
@@ -483,14 +475,6 @@ def bar_plots_appendix_results(args, plot_type):
 
     if plot_type == "wind":
         process_rates = ["QI_HOM", "QI_HOM_WIND", "QI_HOMHET", "QI_HOMHET_WIND", "QC_MELT", "QC_MELT_WIND"]
-        process_rate_names = {
-            "QI_HOM": "QI_HOM",
-            "QI_HOMHET": "QI_HET",
-            "QC_MELT": "QC_MELT",
-            "QI_HOM_WIND": r"QI_HOM, with $u$, $v$, $w$",
-            "QI_HOMHET_WIND": r"QI_HET, with $u$, $v$, $w$",
-            "QC_MELT_WIND": r"QC_MELT, with $u$, $v$, $w$",
-        }
         time_step = "acc_1min"
     elif plot_type == "compare_average":
         process_rates = ["QR_AC", "QR_AC_AVG", "QR_ACC", "QR_ACC_AVG", "QR_EVAP", "QR_EVAP_AVG"]
@@ -540,16 +524,22 @@ def bar_plots_appendix_results(args, plot_type):
     ax.set_ylim(-0.05, 1.0)
     ax.grid(alpha=0.25, axis='y')
     ax.set_xlim(-bar_width, len(process_rates)-bar_width)
-    ax.set_xticks(x + bar_width, [process_rate_names[i] for i in process_rates])
+    ax.set_xticks(x + bar_width, [PROCESS_RATES_NAMEBREAK[i] for i in process_rates])
     ax.set_yticks(np.arange(0, 1.1, 0.1))
     ax.set_ylabel(r"$R^2$")
+
+    if plot_type == "wind":
+        ax.set_title(f"Accumulated process rates, 1 min output time step", fontsize=20)
+    else:
+        ax.set_title(f"Accumulated process rates, 30 min output time step", fontsize=20)
 
     rf_patch = mpatches.Patch(color=colors["RF_R2"], label='Random forest')
     xgb_patch = mpatches.Patch(color=colors["XGB_R2"], label='Gradient boosting')
     nn_patch = mpatches.Patch(color=colors["NN_R2"], label='Neural network')
+    
     legend = fig.legend(
         handles=[rf_patch, xgb_patch, nn_patch], handlelength=1.2, handletextpad=0.4, columnspacing=1.0, ncol=3,
-        loc='lower center', frameon=True, bbox_to_anchor=(0.5, -0.05), bbox_transform=plt.gcf().transFigure
+        loc='lower center', frameon=True, bbox_to_anchor=(0.5, -0.15), bbox_transform=plt.gcf().transFigure
     )
     fig.savefig(
         f"{args.plot_path}/bar_plot_results_appendix_{plot_type}.pdf", bbox_extra_artists=(legend,),
@@ -786,7 +776,7 @@ def feature_importances(args):
     ]
     input_variables_prev_t = [
         "qnc_prev", "qnr_prev", "qni_prev", "qns_prev", "qng_prev", "qnh_prev",
-        "qc_prev", "qr_prev", "qi_prev", "qs_prev", "qg_prev", "qh_prev"
+        "qc_prev", "qr_prev", "qi_prev", "qs_prev", "qg_prev", "qh_prev", "qv_prev"
     ]
     PROCESS_RATE_NAMES_WIND = {
         "QI_HOM_WIND": "Homogeneous ice nucleation",
@@ -810,7 +800,6 @@ def feature_importances(args):
     config_path = Path(args.config).resolve()
     with open(f"{config_path}/config.json", "r") as f:
         params = json.load(f)
-    print(params)
 
     fig_width = 24 / 2.54
     fig_height = 1.2 * fig_width / (1 + np.sqrt(5))
@@ -821,10 +810,10 @@ def feature_importances(args):
     ax = ax.flatten()
 
     for i, process_rate in enumerate(process_rates):
-        params = params[process_rate]
-        variables = params["input_variables"] + [f"{var}_prev" for var in params["variables_previous_timestep"]]
+        current_params = params[process_rate]
+        variables = current_params["input_variables"] + [f"{var}_prev" for var in current_params["variables_previous_timestep"]]
 
-        filename = f"{args.output_path}/acc_1min/results/regression/rf_feature_importance_d_{process_rate.lower()}.npz"
+        filename = f"{args.output_path}/acc_1min/saved_models/regression/rf_feature_importance_{process_rate.lower()}.npz"
         if not os.path.exists(filename):
             print(f"Feature importance file not found: {filename}")
             continue
@@ -855,8 +844,9 @@ def feature_importances(args):
         ax[i].grid(visible=True, which='both', axis='x', linestyle='--', color='lightgrey', linewidth=0.5)
 
         ax[i].set_title(f"{PROCESS_RATE_NAMES_WIND[process_rate.replace('d_', '').upper()]}")
+    suptitle = fig.suptitle(f"Feature importances, accumulated process rates, 1 min output time step", y=1.08, fontsize=20)
     xlabel = fig.text(0.5, -0.04, "Mean decrease in impurity", ha='center', va='center')
-    fig.savefig(f"{args.plot_path}/feature_importances.pdf", bbox_extra_artists=(xlabel,), bbox_inches='tight')
+    fig.savefig(f"{args.plot_path}/feature_importances.pdf", bbox_extra_artists=(xlabel,suptitle), bbox_inches='tight')
 
 
 def plot_histograms(args, integration_mode, time_step):
@@ -894,15 +884,16 @@ def plot_histograms(args, integration_mode, time_step):
         for input_type, color in [("true_values", colors_cmap[0]), ("predicted_values", colors_cmap[13])]:
             csv_file = (
                 f"{args.output_path}/{integration_mode}_{time_step}/results/evaluation/histograms/"
-                f"{process_rate}_logscale_histogram_{input_type}.csv"
+                f"{process_rate}_logscale_histogram_combined_evaluation_{input_type}.csv"
             )
             if not os.path.exists(csv_file):
                 continue
             data = pd.read_csv(csv_file)
-            data.loc[data.index[-1], 'hist'] = 0
+            data_copy = data.copy()
+            data_copy.loc[data_copy.index[-1], 'hist'] = 0
             label = "True values" if input_type == "true_values" else "ML prediction"
             ax[i].step(
-                data['bins_left'], data['hist'], where='post', alpha=1.0, linewidth=1.0, color=color, linestyle='-',
+                data_copy['bins_left'], data_copy['hist'], where='post', alpha=1.0, linewidth=1.0, color=color, linestyle='-',
                 antialiased=False, label=label
             )
 

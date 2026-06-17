@@ -8,44 +8,36 @@ description = "Process rate recovery with machine learning"
 authors = [
     {name = "Miriam Simm", email = "miriam.simm@kit.edu"},
 ]
-version = "0.1.0"
+version = "1.0.0"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.9"
 
+dependencies = [
+    "dask==2024.8.0",
+    "distributed==2024.8.0",
+    "dask-mpi==2022.4.0",
+    "mpi4py>=4.0.3",
+    "numpy==2.0.2",
+    "pandas==2.2.3",
+    "xarray==2024.7.0",
+    "scikit-learn==1.6.1",
+    "torch>=2.6.0",
+    "xgboost==2.1.4",
+    "quantile-forest==1.4.1",
+    "matplotlib==3.9.4",
+    "Cartopy==0.23.0",
+    "cmcrameri==1.9",
+    "joblib==1.4.2",
+    "PyYAML==6.0.2",
+    "wradlib=2.2.0",
+]
+# Exact version of pytorch: "torch==2.6.0+cu124"
+
 [project.urls]
 Repository = "https://github.com/miriamsimm/MPR_recovery"
-Preprint = "https://github.com/me/spam.git" # TODO: add DOI
+Preprint = "" #  DOI
 
-# TODO: pin version numbers once the environment is finalised
-# TODO: add any remaining runtime dependencies
-dependencies = [
-    "numpy",
-    "pandas",
-    "xarray",
-    "torch",
-    "scikit-learn",
-    "xgboost",
-    "joblib",
-    "dask[distributed]",
-    "dask-mpi",
-    "mpi4py",
-    "pyyaml",
-    "cmcrameri",
-    "matplotlib",
-    "cartopy",
-    "wradlib",
-]
-
-# Optional dependencies (not required for core training/prediction pipeline)
-[project.optional-dependencies]
-radolan = [
-    # Required only for plotting/plot_radolan.py (RADOLAN precipitation plots).
-    # Install with: pip install "PRecover[radolan]"
-    "wradlib",
-]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-# https://packaging.python.org/en/latest/guides/writing-pyproject-toml/

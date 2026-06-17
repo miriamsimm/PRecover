@@ -1,0 +1,206 @@
+test -r /etc/ksh.kshrc && . /etc/ksh.kshrc
+# "set -x" prints executed shell commands on screen, "set +x" disables it
+set -x
+
+# ----------------------------------------------------------------------
+# SETTINGS
+# ----------------------------------------------------------------------
+MAIL_USER=""
+PARTITION=""
+JOB_TIME="" # Ex. 00:02:00
+ACCOUNT=""
+
+export OMP_NUM_THREADS=1
+export NC_BLOCKSIZE=32mb
+export F_PROGINF=DETAIL
+export MPIPROGINF=ALL_DETAIL
+ulimit -a
+ulimit -s unlimited
+
+# SETTINGS: DIRECTORIES AND INPUT/OUTPUT FILE NAMES --------------------------
+
+# Needs to be adjustet for each run, e.g.:
+MONTH="202203" # Format yyyymm
+DATE="20220315" # Format yyyymmdd
+
+# directory containing DWD icon tools binaries
+ICONTOOLS_DIR="" # path to ICON tools
+
+# file name of input grid
+INGRID='../grid_dir/icon_grid_0027_R03B08_N02.nc'
+
+# file name of limited-area (output) grid
+LOCALGRID="../grid_dir/icon_grid_0044_R19B07_L.nc"
+
+# directory containing data files which shall be mapped to nudging zone
+DATADIR=""
+# Example: /.../...-icon_output/icon_input'
+DATAFILELIST=$(find ${DATADIR}/iefff00000000.${MONTH}*)
+echo "${DATAFILELIST}"
+
+# output directory for extracted boundary data
+OUTDIR=""
+# Example: "/.../...-icon_output/icon_init_${DATE}"
+echo ${OUTDIR}
+
+#-----------------------------------------------------------------------------
+
+BINARY_ICONSUB=iconsub
+BINARY_REMAP=iconremap
+# grid file defining the lateral boundary
+AUXGRID="latBc_ICOND2_R3B08toR19B07"
+
+#-----------------------------------------------------------------------------
+# PART I: Create auxiliary grid file which contains only the cells of the 
+#         boundary zone.
+#-----------------------------------------------------------------------------
+
+mkdir -p ${OUTDIR}
+script_name=$(basename -- "$0")
+cp $script_name $OUTDIR/
+cd ${OUTDIR}
+
+# clearing old stuff
+rm -f ncstorage.tmp*
+rm -f nml.log  NAMELIST_ICONSUB NAMELIST_ICONREMAP NAMELIST_ICONREMAP_FIELDS
+
+cat > NAMELIST_ICONSUB << EOF_1
+&iconsub_nml
+  grid_filename    = '${LOCALGRID}',
+  output_type      = 4,
+  lwrite_grid      = .TRUE.,
+/
+&subarea_nml
+  ORDER            = "${OUTDIR}/${AUXGRID}",
+  grf_info_file    = '${LOCALGRID}',
+  min_refin_c_ctrl = 1
+  max_refin_c_ctrl = 14
+/
+EOF_1
+
+cat > job_remap << ENDFILE
+#!/bin/bash -l
+# SBATCH --constraint=LSDF
+
+cd ${OUTDIR}
+
+module purge
+# no mpi: module add compiler/intel/19.1 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# with mpi: module add compiler/intel/19.1 mpi/impi/2020 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# module add compiler/intel/2022.0.2 mpi/impi/2021.5.1 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.25.0
+module add DWD_ICON_Tools eccodes-2.31.0_i22_ompi40
+
+mpirun ${ICONTOOLS_DIR}/${BINARY_ICONSUB} --nml NAMELIST_ICONSUB 2>&1
+ 
+ENDFILE
+
+ chmod +x job_remap
+ sbatch -A ${ACCOUNT} --partition ${PARTITION} -N 1 --ntasks-per-node=1 --time=${JOB_TIME} --mail-user=${MAIL_USER} --job-name=remap --output=remap.out ${OUTDIR}/job_remap
+
+
+# wait for job_remap to finish, remap2 needs output from remap:
+i=0
+while [ $i -le 500 ]
+do
+	sed -n '/ICONSUB: done/p' remap.out > end.dat
+	if test -s end.dat
+	then 
+		break;
+	else
+		sleep 60s
+	fi
+	i=`expr $i + 1`
+done
+/bin/rm end.dat
+
+#-----------------------------------------------------------------------------
+# PART II: Extract boundary data
+#-----------------------------------------------------------------------------
+
+#-----------------------------------------------------------------------------
+# preparations:
+
+rm -f ncstorage.tmp*
+set +x
+cat > NAMELIST_ICONREMAP_FIELDS << EOF_2A
+&input_field_nml
+ inputname      = "HHL"         
+ outputname     = "z_ifc"  
+ intp_method    = 3
+ loptional      = .TRUE.
+/
+EOF_2A
+# Alternative forcing dataset:
+# U V W T P QV QC QI QR QS
+# Original: U V W THETA_V DEN QV QC QI QR QS
+for field in U V W P T QV QC QI QR QS; do
+cat >> NAMELIST_ICONREMAP_FIELDS << EOF_2B
+!
+&input_field_nml
+ inputname      = "${field}"         
+ outputname     = "${field}"          
+ intp_method    = 3
+/
+EOF_2B
+done
+cat >> NAMELIST_ICONREMAP_FIELDS << EOF_2C
+!
+&input_field_nml
+ inputname      = "rho"
+ outputname     = "DEN"
+ intp_method    = 3
+ loptional      = .TRUE.
+/
+EOF_2C
+set -x
+
+#-----------------------------------------------------------------------------
+# loop over file list:
+i=0
+echo ${DATAFILELIST}
+for datafilename in ${DATAFILELIST} ; do
+
+datafile="${datafilename##*/}"  # get filename without path
+# outdatafile=${datafile%.*}      # get filename without suffix
+outdatafile=${datafile##*.}      # get suffix only *.yyyymmddhh
+
+cat > NAMELIST_ICONREMAP_${i} << EOF_2C
+&remap_nml
+ in_grid_filename  = '${INGRID}'
+ in_filename       = '${DATADIR}/${datafile}'
+ in_type           = 2
+ out_grid_filename = '${OUTDIR}/${AUXGRID}.grid.nc'
+ out_filename      = '${OUTDIR}/${outdatafile}_lbc.nc'
+ out_type          = 2
+ out_filetype      = 4
+ l_have3dbuffer    = .false.
+ ncstorage_file    = "ncstorage_${i}.tmp"
+/
+EOF_2C
+
+cat > job_remap2_${i} << ENDFILE
+#!/bin/bash -l
+# SBATCH --constraint=LSDF
+
+cd ${OUTDIR}
+
+module purge
+# no mpi: module add compiler/intel/19.1 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# with mpi: module add compiler/intel/19.1 mpi/impi/2020 lib/netcdf/4.7_serial lib/hdf5/1.10_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.22.0
+# module add compiler/intel/2022.0.2 mpi/impi/2021.5.1 lib/netcdf/4.9_serial lib/hdf5/1.12_serial lib/netcdf-fortran/4.5_serial lib/eccodes/2.25.0
+module add DWD_ICON_Tools eccodes-2.31.0_i22_ompi40
+
+mpirun ${ICONTOOLS_DIR}/${BINARY_REMAP} -v --remap_nml NAMELIST_ICONREMAP_${i} --input_field_nml NAMELIST_ICONREMAP_FIELDS 2>&1
+  
+ENDFILE
+
+chmod +x job_remap2_${i}
+sbatch -A ${ACCOUNT} --partition ${PARTITION} -N 1 --ntasks-per-node=1 --time=${JOB_TIME} --mem=3200mb --job-name=remap2 --output=remap_lbc_${i}.out --mail-type=ALL --mail-user=${MAIL_USER} ${OUTDIR}/job_remap2_${i}
+
+
+let "i += 1"
+done
+
+exit
+#-----------------------------------------------------------------------------
+

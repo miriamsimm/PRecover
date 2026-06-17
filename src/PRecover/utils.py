@@ -70,9 +70,9 @@ def preprocessing(
     if args.model_task == "evaluation":
         file_path = (
             f"{args.output_path}/preprocessed_data/"
-            + ("classification" if args.classifier else "regression")
+            + ("classification" if model_task == "classification" else "regression")
         )
-        data_path = f"{args.data_path}/{model_task}"
+        data_path = f"{args.data_path}"
     elif args.model_task == "prediction":
         base_path = Path(args.output_path).parents[1]
         print(f"Base path for prediction: {base_path}")
@@ -97,7 +97,8 @@ def preprocessing(
         data = pd.concat(
             [
                 xr.open_dataset(
-                    f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc"
+                    f"{data_path}/{process_rate}_{date}_{args.integration_mode}_{args.timestep}.nc",
+                    engine="netcdf4"
                 )
                 .to_dataframe()
                 .reset_index(drop=True)[variables]
@@ -237,8 +238,7 @@ def transform_features(
             dataset="training",
             dates=training_dates,
             num_samples=1e7,
-            model_task=model_task,
-            process_rate=process_rate
+            prediction=True
         )
     else:
         _, _, mean, std, min_val, max_val, max_abs, _ = preprocessing(
@@ -397,12 +397,12 @@ def cqr_prediction(
     if args.cqr_model == "nn":
         model = QuantileNN(
             args,
-            num_variables=len(variables)-1,
+            num_variables=features.shape[1],
             num_nodes=model_params["hyperparameters"]["num_nodes"],
             num_layers=model_params["hyperparameters"]["num_layers"],
             num_outputs=2,
             learning_rate=model_params["hyperparameters"]["learning_rate"],
-            weight_decay=model_params["hyperparameters"]["decay_factor"],
+            weight_decay=model_params["hyperparameters"]["weight_decay"],
             batch_size=model_params["hyperparameters"]["batch_size"],
             loss_function=quantile_loss,
             device=torch.device("cpu"),

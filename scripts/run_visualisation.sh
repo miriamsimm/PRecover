@@ -14,7 +14,7 @@ echo $!
 #=====================================================================================
 # Settings
 #=====================================================================================
-PLOT_TYPE="vertical_profiles"  # INSERT: set the plot type to generate ()"vertical_profiles", "spatial_distribution")
+PLOT_TYPE="spatial_distribution"  # INSERT: set the plot type to generate ("vertical_profiles", "spatial_distribution")
 TIMESTEP="10min"  # INSERT: set the ICON output time step ("1min", "2min", "5min", "10min", "30min", "60min")
 INTEGRATION_MODE="inst"  # INSERT: set whether the models are trained for instantaneous or accumulated process rates
 SEED=42  # INSERT (optional): set the random seed for reproducibility
@@ -34,16 +34,15 @@ DOMAIN="icond2"  # INSERT: set the domain of the ICON output according to the da
 # If you want to use case study data: "icepop" for ICEPOP, "mosaic" for MOSAiC
 
 # Option to only re-create the plots (works only if the data has already been generated in a previous run)
-PLOTTING_ONLY=True 
+PLOTTING_ONLY=False
 
 # Settings for HoreKa HPC system at KIT
-EMAIL="miriam.simm@kit.edu"  # INSERT: set your email address for job notifications
+EMAIL=""  # INSERT: set your email address for job notifications
 NOTIFICATIONS="END,FAIL,REQUEUE"  # INSERT (optional): set notifications
-ACCOUNT=hk-project-test-p0027053  # INSERT: set the account to which the compute time should be charged
+ACCOUNT=""  # INSERT: set the account to which the compute time should be charged
 PARTITION=cpuonly  # INSERT: set the CPU partition
 N_TASKS_PER_NODE=76  # INSERT: set the number of tasks per node (for HoreKa system with 2x38 cores per node)
 CPU_PER_TASK=1  # INSERT: set the number of CPUs per task
-SET_MEM=497500mb  # INSERT: set the memory per node (for HoreKa system with 512 GB per node, adjust for other systems)
 BEGIN=now  # INSERT (optional): set when the job should begin
 
 USE_LSDF=True  # specific setting for HoreKa system at KIT, set to False if not using LSDF storage
@@ -55,24 +54,21 @@ MODULES="compiler/intel/2025.1_llvm mpi/openmpi/5.0 numlib/mkl/2025.1 jupyter/ba
 VENV="${HOME}/Jupyter_Modules_2025/bin/activate"
 
 # INSERT: set the job runtime (adjust based on the expected runtime and available resources)
-RUNTIME="36:00:00"
+RUNTIME="01:00:00"
 
 # INSERT: paths for ICON input data and output workspaces (adjust for your HPC system)
 # If you want to use case study data, set the ICON_INPUT_PATH accordingly
 # IMPORTANT: The scripts assume that inside the ICON_INPUT_PATH, the data is organized in subdirectories named "icon_run_DATE_INTEGRATION_MODE_TIMESTEP" (e.g. "icon_run_20230623_inst_10min") and "icon_init_DATE" (e.g. "icon_init_20230623"). Please make sure that your data is organized in this way.
 if [[ $DOMAIN = "icepop" ]]; then
-	ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/icepop"
+	ICON_INPUT_PATH="" # Example: ".../...-PRecover_case_studies/icepop"
 elif [[ $DOMAIN = "mosaic" ]]; then
-    ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-PRecover_case_studies/mosaic"
+    ICON_INPUT_PATH="" # Example: ".../...-PRecover_case_studies/mosaic"
 else
-	if [ "$TIMESTEP" = "1min" ] || [ "$TIMESTEP" = "2min" ]; then
-		ICON_INPUT_PATH="${LSDF}/kit/imk-tro/projects/MOD/Gruppe_Hoose/pz4990/icon_output"
-	else
-		ICON_INPUT_PATH="/hkfs/work/workspace/scratch/pz4990-icon_output"
-	fi
+	ICON_INPUT_PATH="" # Example: ".../...-icon_output"
 fi
 
-OUTPUT_WS="/hkfs/work/workspace/scratch/pz4990-output_microphysical_analysis"  # INSERT: Output workspace
+OUTPUT_WS=""  # INSERT: Output workspace
+# "/.../...-output_microphysical_analysis"
 
 #=====================================================================================
 # Directories
@@ -120,7 +116,6 @@ fi
 # Functions
 #=====================================================================================
 script_name=$(basename -- "$0")
-cp "${script_name}" "$PREDICTION_PATH"
 
 #=====================================================================================
 # Run all tasks
@@ -146,15 +141,17 @@ echo " " | tee -a "$log_file"
 run_scripts() {
 local DATE=$1
 
+script_name="${DATE}_${PLOT_TYPE}_visualisation.sh"
+script_path="${TMP_PATH}/${script_name}"
+
 echo "Creating plot for ${PROCESS_RATES}, ${DATE}..."
-cat > "${DATE}_${PLOT_TYPE}_visualisation.sh" << EOF_plot
+cat > "$script_path" << EOF_plot
 #!/bin/bash
 #SBATCH --job-name="visualisation_${DATE}_${PLOT_TYPE}"
 #SBATCH --time=${RUNTIME}
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=${N_TASKS_PER_NODE}
 #SBATCH --cpus-per-task=${CPU_PER_TASK}
-#SBATCH --mem=${SET_MEM}
 #SBATCH --begin=${BEGIN}
 #SBATCH --partition=${PARTITION}
 ${ASSIGN_ACCOUNT}
@@ -177,6 +174,7 @@ python -m PRecover.visualisation \
 --date="${DATE}" \
 --domain="${DOMAIN}" \
 --process_rates="${PROCESS_RATES}" \
+--icon_input_path="${ICON_INPUT_PATH}" \
 --output_path="${OUTPUT_PATH}" \
 --plot_path="${PLOT_PATH}" \
 --prediction_path="${PREDICTION_PATH}" \
@@ -185,15 +183,16 @@ python -m PRecover.visualisation \
 
 EOF_plot
 
-chmod +x "${DATE}_${PLOT_TYPE}_visualisation.sh"
-job=$(sbatch --parsable "${DATE}_${PLOT_TYPE}_visualisation.sh")
+chmod +x "$script_path"
+job=$(sbatch --parsable "$script_path")
 echo "Submitted batch job $job."
-rm "${DATE}_${PLOT_TYPE}_visualisation.sh"
+rm "$script_path"
 
 }
 
 export -f run_scripts
 
 echo "Starting processing for process rates: $PROCESS_RATES" | tee -a "$log_file"
-run_scripts "$DATE" > "$log_file" 2>&1 &
+local_log_file="${SLURM_PATH}/log_${script_name%.*}.txt"
+run_scripts "$DATE" > "$local_log_file" 2>&1 &
 exit
