@@ -5,7 +5,7 @@
 This repository contains the source code of PRecover, a machine learning based method
 for the recovery of microphysical process rates in the Seifert and Beheng two-moment microphysics (Seifert and Beheng, 2006) scheme from ICON model output. The corresponding preprint *"PRecover 0.1: Process Rate Recovery with Machine Learning"* is available on arXiv and submitted to *Geoscientific Model Development*.
 
-The exact version of the model used to produce the results used in this paper is archived on Zenodo under DOI <https://doi.org/10.5281/zenodo.19114989>, as are input data and scripts to run the model and produce the plots for all the simulations presented in this paper. The code is also publicly available in the GitHub repository <https://github.com/miriamsimm/MPR_recovery>. The source code of the ICON model is available under the BSD-3C open source license at <https://www.icon-model.org>.
+The exact version of the model used to produce the results used in this paper is archived on Zenodo under DOI <https://doi.org/10.5281/zenodo.19114989>, as are input data and scripts to run the model and produce the plots for all the simulations presented in this paper. The code is also publicly available in the GitHub repository <https://github.com/miriamsimm/PRecover>. The source code of the ICON model is available under the BSD-3C open source license at <https://www.icon-model.org>.
 
 <br />
 <p align="center">
@@ -31,7 +31,7 @@ Miriam Simm (miriam.simm@kit.edu)
 ## Project Structure
 
 ```
-MPR_recovery/
+PRecover/
 │
 ├── configs/                   # Configuration files
 │   ├── config.json            #   Per-process-rate settings and input variables
@@ -126,15 +126,15 @@ All output is written to `<OUTPUT_PATH>/<INTEGRATION_MODE>_<OUTPUT_TIMESTEP>/`. 
 ## Installation
 If you want to use the code, start with
 ```sh
-$ git clone https://github.com/miriamsimm/MPR_recovery.git
-$ cd MPR_recovery
+$ git clone https://github.com/miriamsimm/PRecover.git
+$ cd PRecover
 $ pip install -e ./ConformalMPR
 $ pip install -e .
 ```
 Alternatively, install directly from GitHub
 ```sh
-$ pip install "git+https://github.com/miriamsimm/MPR_recovery.git#subdirectory=ConformalMPR"
-$ pip install git+https://github.com/miriamsimm/MPR_recovery.git
+$ pip install "git+https://github.com/miriamsimm/PRecover.git#subdirectory=ConformalMPR"
+$ pip install git+https://github.com/miriamsimm/PRecover.git
 ```
 
 ## Requirements
