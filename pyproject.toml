@@ -35,7 +35,7 @@ dependencies = [
 # Exact version of pytorch: "torch==2.6.0+cu124"
 
 [project.urls]
-Repository = "https://github.com/miriamsimm/MPR_recovery"
+Repository = "https://github.com/miriamsimm/PRecover"
 Preprint = "" #  DOI
 
 
